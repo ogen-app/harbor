@@ -9,6 +9,7 @@ import {
   TiktokIcon,
   PinterestIcon,
   RedditIcon,
+  TelegramIcon,
   Globe02Icon,
 } from "@hugeicons/core-free-icons";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ const PLATFORM_ICONS: Record<string, IconSvgElement> = {
   tiktok: TiktokIcon,
   pinterest: PinterestIcon,
   reddit: RedditIcon,
+  telegram: TelegramIcon,
 };
 
 // Each brand's primary color, so the icon reads as the platform at a glance.
@@ -44,6 +46,7 @@ const PLATFORM_COLORS: Record<string, string> = {
   tiktok: "#000000",
   pinterest: "#BD081C",
   reddit: "#FF4500",
+  telegram: "#26A5E4",
 };
 
 function slugKey(zernioId: string): string {

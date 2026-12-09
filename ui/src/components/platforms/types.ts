@@ -52,6 +52,28 @@ export interface Canvas {
   height: number;
 }
 
+export type ConnectMode = "oauth" | "telegram_bot";
+
+// How a platform connects and what Ogen can do with its posts.
+export interface PlatformCapabilities {
+  connectMode: ConnectMode;
+  analyticsSupported: boolean;
+  liveEditSupported: boolean;
+}
+
+// Which workspaces can use an enabled platform. No ids means every workspace.
+export interface PlatformAudience {
+  allowedGroupIds: string[];
+}
+
+// What every platform had before capabilities existed; also the defaults for a
+// new platform.
+export const DEFAULT_CAPABILITIES: PlatformCapabilities = {
+  connectMode: "oauth",
+  analyticsSupported: true,
+  liveEditSupported: false,
+};
+
 export interface Platform {
   id: string;
   name: string;
@@ -74,6 +96,10 @@ export interface Platform {
   // with no entry has no recommendation. Sending null keeps the stored
   // canvases; an empty object clears them.
   postTypeCanvases: Record<string, Canvas> | null;
+  // Always set on reads. Sending null keeps the stored values, which is what a
+  // save does when it couldn't load what it would need to change them.
+  capabilities: PlatformCapabilities | null;
+  audience: PlatformAudience | null;
   usage: PlatformUsage;
   createdAt: string;
   updatedAt: string;
