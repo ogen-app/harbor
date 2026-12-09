@@ -201,9 +201,18 @@ export function PlatformsTab() {
       const [moved] = next.splice(source, 1);
       next.splice(target, 0, moved);
 
+      // A reorder only moves rows, so it leaves capabilities and the group
+      // allowlist unset: Ogen keeps the stored values, and the save isn't
+      // refused because a listed group was deleted or groups can't be checked.
       const updates: Platform[] = [];
       const renumbered = next.map((p, i) => {
-        if (p.sortOrder !== i) updates.push({ ...p, sortOrder: i });
+        if (p.sortOrder !== i)
+          updates.push({
+            ...p,
+            sortOrder: i,
+            capabilities: null,
+            audience: null,
+          });
         return { ...p, sortOrder: i };
       });
       if (updates.length === 0) return;
