@@ -30,17 +30,21 @@ import { cn } from "@/lib/utils";
 import { PlatformIcon } from "./PlatformIcon";
 import { PlatformDialog } from "./PlatformDialog";
 import { GlobalLimitsDialog } from "./GlobalLimitsDialog";
+import { AvailabilityCell, CapabilityChips } from "./availability";
+import { useAudienceCatalog } from "@/components/announcements/AudiencePicker";
+import type { CatalogEntry } from "@/components/tiers-groups/types";
 import type { Platform, PlatformsListResponse } from "./types";
 
 // Shared grid template so the header and every row align — columns:
-// platform · slug · post types · accounts · scheduled · status · actions.
+// platform · slug · post types · accounts · scheduled · availability · status ·
+// actions.
 // The Platform column is the first track so it sits flush-left under the "All
 // platforms" header (matching the /tenants table); the drag handle is not a
 // column — it's an on-hover affordance floated into the row's left gutter.
 // Tracks are minmax(0,fr) so they always fit the card (no overflow) and text
 // truncates instead of colliding; numeric columns are right-aligned.
 const GRID =
-  "grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,1.15fr)_2.75rem] items-center gap-3";
+  "grid grid-cols-[minmax(0,3.2fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_2.75rem] items-center gap-3";
 
 function bySortOrder(a: Platform, b: Platform): number {
   if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
@@ -79,6 +83,10 @@ export function PlatformsTab() {
   const [overIndex, setOverIndex] = useState<number | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
+
+  // The tenant group catalog names the groups in each platform's allowlist,
+  // here and in the edit drawer.
+  const catalog = useAudienceCatalog();
 
   const reload = useCallback((signal?: AbortSignal) => {
     return fetch("/api/platforms", { signal })
@@ -242,6 +250,7 @@ export function PlatformsTab() {
             The social platforms Ogen can publish to, with their per-platform
             media and text limits. Disabled platforms are shown muted. Drag the
             handle to reorder; enable/disable from a platform’s edit form.
+            Availability shows which workspaces can use an enabled platform.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
@@ -291,6 +300,7 @@ export function PlatformsTab() {
               <HeaderCell label="Post types" align="right" />
               <HeaderCell label="Accounts" align="right" />
               <HeaderCell label="Scheduled" align="right" />
+              <HeaderCell label="Availability" />
               <HeaderCell label="Status" />
               {/* Empty (but in-flow) placeholder for the actions column. NOT
                   sr-only: that's position:absolute, which drops the cell out of
@@ -302,6 +312,8 @@ export function PlatformsTab() {
               <PlatformRow
                 key={p.id || p.zernioId}
                 platform={p}
+                groups={catalog.groups}
+                catalogLoaded={!catalog.loading && catalog.available}
                 isOver={overIndex === i && dragIndex !== null && dragIndex !== i}
                 onDragStartHandle={(e) => {
                   setDragIndex(i);
@@ -353,6 +365,7 @@ export function PlatformsTab() {
               <span className="text-right tabular-nums">{totalScheduled}</span>
               <span aria-hidden />
               <span aria-hidden />
+              <span aria-hidden />
             </div>
           </div>
         )}
@@ -374,6 +387,7 @@ export function PlatformsTab() {
         onOpenChange={setDialogOpen}
         mode="edit"
         platform={dialogPlatform}
+        catalog={catalog}
         onSaved={handleSaved}
       />
 
@@ -503,6 +517,8 @@ function UsageSummary({ platform }: { platform: Platform }) {
 
 function PlatformRow({
   platform,
+  groups,
+  catalogLoaded,
   isOver,
   onDragStartHandle,
   onDragOver,
@@ -513,6 +529,8 @@ function PlatformRow({
   onDelete,
 }: {
   platform: Platform;
+  groups: CatalogEntry[];
+  catalogLoaded: boolean;
   isOver: boolean;
   onDragStartHandle: (e: React.DragEvent) => void;
   onDragOver: (e: React.DragEvent) => void;
@@ -556,15 +574,16 @@ function PlatformRow({
         <DotsSixVerticalIcon className="size-4" />
       </button>
 
-      {/* Platform name + brand icon */}
+      {/* Platform name + brand icon, then a chip per non-default capability */}
       <span className="flex min-w-0 items-center gap-2.5">
         <PlatformIcon
           zernioId={platform.zernioId}
           className="text-secondary-foreground"
         />
-        <span className="truncate font-medium text-foreground">
+        <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">
           {platform.name}
         </span>
+        <CapabilityChips platform={platform} />
       </span>
 
       {/* Zernio slug */}
@@ -590,6 +609,15 @@ function PlatformRow({
       {/* Scheduled posts */}
       <span className="text-right tabular-nums text-secondary-foreground">
         {platform.usage.scheduledPosts}
+      </span>
+
+      {/* Who can use it while enabled */}
+      <span className="flex min-w-0">
+        <AvailabilityCell
+          platform={platform}
+          groups={groups}
+          catalogLoaded={catalogLoaded}
+        />
       </span>
 
       {/* Enabled status (read-only color-coded label) */}
@@ -655,6 +683,7 @@ function SkeletonRows() {
           <div className="h-3 w-6 animate-pulse rounded bg-secondary justify-self-end" />
           <div className="h-3 w-6 animate-pulse rounded bg-secondary justify-self-end" />
           <div className="h-3 w-6 animate-pulse rounded bg-secondary justify-self-end" />
+          <div className="h-3 w-24 animate-pulse rounded bg-secondary" />
           <div className="h-4 w-20 animate-pulse rounded-full bg-secondary" />
           <div className="size-6 animate-pulse rounded bg-secondary justify-self-end" />
         </div>

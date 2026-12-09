@@ -156,8 +156,9 @@ export function AudiencePicker({
 }
 
 // ChipGroup renders a labelled set of selectable chips (one per catalog entry),
-// toggling the entry's id in/out of the selection.
-function ChipGroup({
+// toggling the entry's id in/out of the selection. The platform drawer's group
+// allowlist reuses it.
+export function ChipGroup({
   label,
   empty,
   entries,

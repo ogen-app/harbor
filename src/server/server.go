@@ -113,7 +113,7 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 	handlers.NewEmailTemplatesHandler(emailTemplateRepo).Register(app, requireAuth)
 	handlers.NewSecretsHandler(secretsClient).Register(app, requireAuth)
 	handlers.NewTiersGroupsHandler(tenantsAdminClient).Register(app, requireAuth)
-	handlers.NewPlatformsHandler(platformsAdminClient).Register(app, requireAuth)
+	handlers.NewPlatformsHandler(platformsAdminClient, tenantsAdminClient).Register(app, requireAuth)
 	handlers.NewTierEntitlementsHandler(plansAdminClient, tenantsAdminClient).Register(app, requireAuth)
 	handlers.NewEmailsHandler(emailClient).Register(app, requireAuth)
 	handlers.NewAnnouncementsHandler(announcementsClient).Register(app, requireAuth)

@@ -57,9 +57,33 @@ type Platform struct {
 	// type; a slug with no entry has no recommendation. Writing nil leaves the
 	// stored canvases as they are, and an empty map clears them.
 	PostTypeCanvases map[string]Canvas `json:"postTypeCanvases"`
-	Usage            PlatformUsage     `json:"usage"`
-	CreatedAt        time.Time         `json:"createdAt"`
-	UpdatedAt        time.Time         `json:"updatedAt"`
+	// Capabilities and Audience are always set on reads. Writing nil leaves the
+	// stored values as they are, so a save that can't load them (or an older
+	// client) never wipes them.
+	Capabilities *Capabilities `json:"capabilities"`
+	Audience     *Audience     `json:"audience"`
+	Usage        PlatformUsage `json:"usage"`
+	CreatedAt    time.Time     `json:"createdAt"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
+}
+
+// Connect modes Ogen accepts on PlatformCapabilities.connect_mode.
+const (
+	ConnectModeOAuth       = "oauth"
+	ConnectModeTelegramBot = "telegram_bot"
+)
+
+// Capabilities is how a platform connects and what Ogen can do with its posts.
+type Capabilities struct {
+	ConnectMode        string `json:"connectMode"`
+	AnalyticsSupported bool   `json:"analyticsSupported"`
+	LiveEditSupported  bool   `json:"liveEditSupported"`
+}
+
+// Audience limits an enabled platform to some tenant groups. No ids means every
+// workspace.
+type Audience struct {
+	AllowedGroupIDs []string `json:"allowedGroupIds"`
 }
 
 // PlatformUsage is the read-only footprint that drives the disable/delete
@@ -289,6 +313,8 @@ func platformFromProto(p *platformsv1.Platform) Platform {
 		PdfConstraints:     pdfFromProto(p.GetPdfConstraints()),
 		TextConstraints:    textFromProto(p.GetTextConstraints()),
 		PostTypeCanvases:   canvasesFromProto(p.GetPostTypeCanvases()),
+		Capabilities:       capabilitiesFromProto(p.GetCapabilities()),
+		Audience:           audienceFromProto(p.GetAudience()),
 		Usage: PlatformUsage{
 			ConnectedAccounts: p.GetUsage().GetConnectedAccounts(),
 			ScheduledPosts:    p.GetUsage().GetScheduledPosts(),
@@ -361,6 +387,32 @@ func canvasesFromProto(c *platformsv1.PostTypeCanvases) map[string]Canvas {
 	return out
 }
 
+// capabilitiesFromProto keeps an unset field nil, so a row read from an Ogen
+// that predates the field round-trips as "keep" rather than a zeroed write.
+func capabilitiesFromProto(c *platformsv1.PlatformCapabilities) *Capabilities {
+	if c == nil {
+		return nil
+	}
+	return &Capabilities{
+		ConnectMode:        c.GetConnectMode(),
+		AnalyticsSupported: c.GetAnalyticsSupported(),
+		LiveEditSupported:  c.GetLiveEditSupported(),
+	}
+}
+
+// audienceFromProto keeps an unset field nil for the same reason; a set field
+// always carries a non-nil id list so the UI can map over it.
+func audienceFromProto(a *platformsv1.PlatformAudience) *Audience {
+	if a == nil {
+		return nil
+	}
+	ids := a.GetAllowedGroupIds()
+	if ids == nil {
+		ids = []string{}
+	}
+	return &Audience{AllowedGroupIDs: ids}
+}
+
 func globalLimitsFromProto(l *platformsv1.GlobalLimits) GlobalLimits {
 	if l == nil {
 		return GlobalLimits{}
@@ -395,7 +447,31 @@ func platformToProto(p Platform) *platformsv1.Platform {
 		PdfConstraints:     pdfToProto(p.PdfConstraints),
 		TextConstraints:    textToProto(p.TextConstraints),
 		PostTypeCanvases:   canvasesToProto(p.PostTypeCanvases),
+		Capabilities:       capabilitiesToProto(p.Capabilities),
+		Audience:           audienceToProto(p.Audience),
 	}
+}
+
+// capabilitiesToProto maps nil to an unset field, which keeps the stored values.
+func capabilitiesToProto(c *Capabilities) *platformsv1.PlatformCapabilities {
+	if c == nil {
+		return nil
+	}
+	return &platformsv1.PlatformCapabilities{
+		ConnectMode:        c.ConnectMode,
+		AnalyticsSupported: c.AnalyticsSupported,
+		LiveEditSupported:  c.LiveEditSupported,
+	}
+}
+
+// audienceToProto maps nil to an unset field (keep the stored list) and any
+// other value, an empty list included, to a replacing write: no ids opens the
+// platform to every workspace.
+func audienceToProto(a *Audience) *platformsv1.PlatformAudience {
+	if a == nil {
+		return nil
+	}
+	return &platformsv1.PlatformAudience{AllowedGroupIds: a.AllowedGroupIDs}
 }
 
 // canvasesToProto maps nil to an unset field, which tells Ogen to keep the

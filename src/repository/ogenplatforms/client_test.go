@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -59,6 +60,20 @@ func (s *fakeServer) ListPlatforms(ctx context.Context, req *platformsv1.ListPla
 			UpdatedAt:          timestamppb.New(time.Unix(1000, 0)),
 		},
 		{Id: "ptt", Name: "TikTok", ZernioId: "tiktok", Enabled: false, SortOrder: 2},
+		{
+			Id:           "ptg",
+			Name:         "Telegram",
+			ZernioId:     "telegram",
+			Capabilities: &platformsv1.PlatformCapabilities{ConnectMode: "telegram_bot", LiveEditSupported: true},
+			Audience:     &platformsv1.PlatformAudience{AllowedGroupIds: []string{"g-internal", "g-beta"}},
+		},
+		{
+			Id:           "pli",
+			Name:         "LinkedIn",
+			ZernioId:     "linkedin",
+			Capabilities: &platformsv1.PlatformCapabilities{ConnectMode: "oauth", AnalyticsSupported: true},
+			Audience:     &platformsv1.PlatformAudience{},
+		},
 	}}, nil
 }
 
@@ -141,8 +156,8 @@ func TestClientListRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(platforms) != 2 {
-		t.Fatalf("List returned %d, want 2", len(platforms))
+	if len(platforms) != 4 {
+		t.Fatalf("List returned %d, want 4", len(platforms))
 	}
 	if !fake.gotIncludeDisabled {
 		t.Errorf("server saw include_disabled=false, want true")
@@ -168,6 +183,76 @@ func TestClientListRoundTrip(t *testing.T) {
 	}
 	if fake.gotAuth != "Bearer tok-123" {
 		t.Errorf("server saw authorization %q, want %q", fake.gotAuth, "Bearer tok-123")
+	}
+
+	// A row from an Ogen that doesn't send the fields maps them to nil, so the
+	// next save leaves the stored values alone.
+	if x.Capabilities != nil || x.Audience != nil {
+		t.Errorf("unset capabilities/audience mapped to %+v / %+v, want nil", x.Capabilities, x.Audience)
+	}
+	tg := platforms[2]
+	if tg.Capabilities == nil || *tg.Capabilities != (Capabilities{ConnectMode: ConnectModeTelegramBot, LiveEditSupported: true}) {
+		t.Errorf("telegram capabilities = %+v, want telegram_bot, no analytics, live edit", tg.Capabilities)
+	}
+	if tg.Audience == nil || !slices.Equal(tg.Audience.AllowedGroupIDs, []string{"g-internal", "g-beta"}) {
+		t.Errorf("telegram audience = %+v, want [g-internal g-beta]", tg.Audience)
+	}
+	// Every workspace comes back as an empty, non-nil list.
+	li := platforms[3]
+	if li.Audience == nil || li.Audience.AllowedGroupIDs == nil || len(li.Audience.AllowedGroupIDs) != 0 {
+		t.Errorf("linkedin audience = %+v, want an empty list", li.Audience)
+	}
+	if li.Capabilities == nil || *li.Capabilities != (Capabilities{ConnectMode: ConnectModeOAuth, AnalyticsSupported: true}) {
+		t.Errorf("linkedin capabilities = %+v, want oauth with analytics", li.Capabilities)
+	}
+}
+
+// TestClientCapabilitiesAudienceWrites covers the write side of both
+// sub-messages: nil goes out unset (Ogen keeps the stored values, so a
+// sort-order save can't wipe them), a value goes out set, and an empty audience
+// goes out set and empty (every workspace).
+func TestClientCapabilitiesAudienceWrites(t *testing.T) {
+	fake := &fakeServer{}
+	client := newClient(t, fake)
+	ctx := t.Context()
+
+	if _, err := client.Update(ctx, Platform{ID: "ptg", Name: "Telegram", SortOrder: 4}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if fake.lastUpdate.GetCapabilities() != nil || fake.lastUpdate.GetAudience() != nil {
+		t.Errorf("update with nil fields sent capabilities=%+v audience=%+v, want both unset",
+			fake.lastUpdate.GetCapabilities(), fake.lastUpdate.GetAudience())
+	}
+
+	in := Platform{
+		ID:           "ptg",
+		Name:         "Telegram",
+		Capabilities: &Capabilities{ConnectMode: ConnectModeTelegramBot, LiveEditSupported: true},
+		Audience:     &Audience{AllowedGroupIDs: []string{"g-internal"}},
+	}
+	got, err := client.Update(ctx, in)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	c := fake.lastUpdate.GetCapabilities()
+	if c.GetConnectMode() != "telegram_bot" || c.GetAnalyticsSupported() || !c.GetLiveEditSupported() {
+		t.Errorf("update capabilities = %+v, want telegram_bot, no analytics, live edit", c)
+	}
+	if ids := fake.lastUpdate.GetAudience().GetAllowedGroupIds(); !slices.Equal(ids, []string{"g-internal"}) {
+		t.Errorf("update audience = %v, want [g-internal]", ids)
+	}
+	if got.Capabilities == nil || *got.Capabilities != *in.Capabilities {
+		t.Errorf("echoed capabilities = %+v, want %+v", got.Capabilities, in.Capabilities)
+	}
+	if got.Audience == nil || !slices.Equal(got.Audience.AllowedGroupIDs, in.Audience.AllowedGroupIDs) {
+		t.Errorf("echoed audience = %+v, want %+v", got.Audience, in.Audience)
+	}
+
+	if _, err := client.Update(ctx, Platform{ID: "ptg", Name: "Telegram", Audience: &Audience{}}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if a := fake.lastUpdate.GetAudience(); a == nil || len(a.GetAllowedGroupIds()) != 0 {
+		t.Errorf("update with empty audience sent %+v, want a set, empty field", a)
 	}
 }
 

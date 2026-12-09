@@ -27,6 +27,17 @@ import {
   FIELD_GRID,
 } from "./fields";
 import { CanvasField } from "./CanvasField";
+import { AudienceField, type AudienceMode } from "./AudienceField";
+import { resolveGroups } from "./availability";
+import type { AudienceCatalog } from "@/components/announcements/AudiencePicker";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import {
   ARTWORK_POST_TYPES,
   checkCanvas,
@@ -34,9 +45,15 @@ import {
   toCanvas,
   type CanvasDraft,
 } from "./canvas";
+import {
+  DEFAULT_CAPABILITIES,
+  type Canvas,
+  type ConnectMode,
+  type Platform,
+  type PlatformAudience,
+  type PlatformCapabilities,
+} from "./types";
 import type {
-  Canvas,
-  Platform,
   ImageConstraints,
   VideoConstraints,
   PdfConstraints,
@@ -142,7 +159,15 @@ interface PlatformDialogProps {
   mode: Mode;
   // The platform being edited (edit mode only).
   platform?: Platform;
+  // The tenant group catalog the allowlist picks from.
+  catalog: AudienceCatalog;
   onSaved: (name: string, created: boolean) => void;
+}
+
+// True when the stored or about-to-be-saved row lets every workspace use the
+// platform right now.
+function openToAll(enabled: boolean, audience: PlatformAudience | null) {
+  return enabled && (audience?.allowedGroupIds ?? []).length === 0;
 }
 
 // PlatformDialog is the whole-resource Add/Edit form, presented as a right-side
@@ -156,6 +181,7 @@ export function PlatformDialog({
   onOpenChange,
   mode,
   platform,
+  catalog,
   onSaved,
 }: PlatformDialogProps) {
   return (
@@ -164,6 +190,7 @@ export function PlatformDialog({
         <PlatformForm
           mode={mode}
           platform={platform}
+          catalog={catalog}
           onCancel={() => onOpenChange(false)}
           onSaved={(n, created) => {
             onSaved(n, created);
@@ -178,11 +205,13 @@ export function PlatformDialog({
 function PlatformForm({
   mode,
   platform,
+  catalog,
   onCancel,
   onSaved,
 }: {
   mode: Mode;
   platform?: Platform;
+  catalog: AudienceCatalog;
   onCancel: () => void;
   onSaved: (name: string, created: boolean) => void;
 }) {
@@ -198,6 +227,21 @@ function PlatformForm({
   // value.
   const [enabled, setEnabled] = useState(() => platform?.enabled ?? false);
   const [sortOrder, setSortOrder] = useState(() => platform?.sortOrder ?? 0);
+
+  // Capabilities and the group allowlist. Every platform before Telegram used
+  // the defaults, so a row Ogen sends without them reads as those.
+  const [capabilities, setCapabilities] = useState<PlatformCapabilities>(
+    () => platform?.capabilities ?? DEFAULT_CAPABILITIES,
+  );
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>(() =>
+    (platform?.audience?.allowedGroupIds ?? []).length > 0 ? "groups" : "all",
+  );
+  const [groupIds, setGroupIds] = useState<string[]>(
+    () => platform?.audience?.allowedGroupIds ?? [],
+  );
+  // A save that would open the platform to every workspace waits here for the
+  // operator to confirm.
+  const [pendingBody, setPendingBody] = useState<Platform | null>(null);
 
   // Guidance (AI prose)
   const [cadence, setCadence] = useState(() => platform?.cadence ?? "");
@@ -316,6 +360,30 @@ function PlatformForm({
     // all-zero/empty block means "no limits configured", so send null rather
     // than materializing a zeroed record (which would turn a previously-null
     // block into zeros on a whole-resource update).
+    // The allowlist is only written once the group catalog loaded: until then
+    // the form can't show or check it, so null keeps the stored list.
+    let audience: PlatformAudience | null = null;
+    if (!catalog.loading && catalog.available) {
+      if (audienceMode === "groups") {
+        if (groupIds.length === 0) {
+          setError("Pick at least one group, or choose Every workspace.");
+          setFormTab("Identity");
+          return;
+        }
+        const known = new Set(catalog.groups.map((g) => g.id));
+        if (groupIds.some((id) => !known.has(id))) {
+          setError(
+            "A group in the list was deleted in Tiers & groups. Remove it, then save.",
+          );
+          setFormTab("Identity");
+          return;
+        }
+      }
+      audience = {
+        allowedGroupIds: audienceMode === "groups" ? groupIds : [],
+      };
+    }
+
     const finalText: TextConstraints = { ...text, perPostType };
     const body: Platform = {
       id: platform?.id ?? "",
@@ -333,12 +401,31 @@ function PlatformForm({
       pdfConstraints: pdfEmpty(pdf) ? null : pdf,
       textConstraints: textEmpty(finalText) ? null : finalText,
       postTypeCanvases,
+      capabilities,
+      audience,
       // Read-only server fields; ignored on write but required by the type.
       usage: platform?.usage ?? { connectedAccounts: 0, scheduledPosts: 0 },
       createdAt: platform?.createdAt ?? "",
       updatedAt: platform?.updatedAt ?? "",
     };
 
+    // Opening the platform to every workspace asks first, whichever control got
+    // it there (turning Enabled on, or switching to Every workspace).
+    const stored = platform ?? null;
+    const opensNow = openToAll(enabled, audience ?? stored?.audience ?? null);
+    const wasOpen = stored
+      ? openToAll(stored.enabled, stored.audience)
+      : false;
+    if (opensNow && !wasOpen) {
+      setError(null);
+      setPendingBody(body);
+      return;
+    }
+    await send(body);
+  };
+
+  const send = async (body: Platform) => {
+    setPendingBody(null);
     setSubmitting(true);
     setError(null);
     try {
@@ -357,7 +444,7 @@ function PlatformForm({
         } | null;
         throw new Error(detail?.error || `Request failed (${res.status})`);
       }
-      onSaved(trimmedName, res.status === 201);
+      onSaved(body.name, res.status === 201);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save platform.");
       setSubmitting(false);
@@ -382,7 +469,7 @@ function PlatformForm({
         </DrawerTitle>
         <DrawerDescription className="mt-1">
           {mode === "edit"
-            ? "Update this platform’s post types, media/text limits, guidance, and enabled state."
+            ? "Update this platform’s post types, media/text limits, guidance, availability, and enabled state."
             : "Add a platform. It starts disabled — verify the Zernio slug connects, then enable it from the list."}
         </DrawerDescription>
       </div>
@@ -491,19 +578,84 @@ function PlatformForm({
               </Field>
             </Section>
 
+            {/* Capabilities — how the platform behaves, not who sees it, so
+                it sits outside the golden Availability callout. */}
+            <Section
+              title="Capabilities"
+              subtitle="How this platform connects and what Ogen can do with its posts."
+            >
+              <div className={FIELD_GRID}>
+                <Field
+                  label="Connect method"
+                  htmlFor="pf-connect-mode"
+                  hint={
+                    <>
+                      How workspaces connect accounts. Telegram bot: the
+                      workspace makes Zernio’s bot an admin of a channel or
+                      group.
+                      {!connectSupported &&
+                        " Turn on Connect supported to change it."}
+                    </>
+                  }
+                >
+                  <select
+                    id="pf-connect-mode"
+                    value={capabilities.connectMode}
+                    disabled={!connectSupported}
+                    onChange={(e) =>
+                      setCapabilities((c) => ({
+                        ...c,
+                        connectMode: e.target.value as ConnectMode,
+                      }))
+                    }
+                    className="h-10 w-full rounded-none border-b border-quaternary bg-input px-4 text-sm font-medium text-foreground outline-none focus:border-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="oauth">Sign-in (OAuth)</option>
+                    <option value="telegram_bot">Telegram bot</option>
+                  </select>
+                </Field>
+                <div className="grid gap-3.5 pt-5">
+                  <Toggle
+                    checked={capabilities.analyticsSupported}
+                    onChange={(v) =>
+                      setCapabilities((c) => ({ ...c, analyticsSupported: v }))
+                    }
+                    label="Post analytics"
+                    description="Ask Zernio for post and follower stats. Turn off for networks that share none (Telegram)."
+                  />
+                  <Toggle
+                    checked={capabilities.liveEditSupported}
+                    onChange={(v) =>
+                      setCapabilities((c) => ({ ...c, liveEditSupported: v }))
+                    }
+                    label="Edit after publishing"
+                    description="Let workspaces change a published post from Ogen (Telegram only today)."
+                  />
+                </div>
+              </div>
+            </Section>
+
             {/* Availability — pinned to the bottom of the tab and set on a
-                golden callout to flag that these two switches gate whether the
-                platform can be connected and published to. */}
+                golden callout to flag that these controls gate who can use
+                the platform and whether it can be connected and published to. */}
             <section className="rounded-lg border border-amber-500/40 bg-amber-400/10 p-4">
               <div className="mb-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-700">
                   Availability
                 </h3>
                 <p className="mt-0.5 text-xs text-tertiary-foreground">
-                  Controls whether this platform can be connected and published
-                  to. Change with care.
+                  Controls who can use this platform and whether it can be
+                  connected and published to. Change with care.
                 </p>
               </div>
+              <AudienceField
+                catalog={catalog}
+                mode={audienceMode}
+                groupIds={groupIds}
+                onModeChange={setAudienceMode}
+                onGroupIdsChange={setGroupIds}
+              />
+              <div className="my-4 border-t border-amber-500/40" />
               <div className="grid gap-3.5">
                 <Toggle
                   checked={connectSupported}
@@ -911,7 +1063,83 @@ function PlatformForm({
               : "Add platform"}
         </Button>
       </div>
+
+      <OpenToAllDialog
+        body={pendingBody}
+        stored={platform}
+        catalog={catalog}
+        onCancel={() => setPendingBody(null)}
+        onConfirm={(b) => void send(b)}
+      />
     </form>
+  );
+}
+
+// OpenToAllDialog confirms a save that makes the platform available to every
+// workspace when the stored row wasn't. Cancel returns to the drawer with the
+// edits kept.
+function OpenToAllDialog({
+  body,
+  stored,
+  catalog,
+  onCancel,
+  onConfirm,
+}: {
+  body: Platform | null;
+  stored?: Platform;
+  catalog: AudienceCatalog;
+  onCancel: () => void;
+  onConfirm: (body: Platform) => void;
+}) {
+  const name = body?.name || "This platform";
+  const storedIds = stored?.audience?.allowedGroupIds ?? [];
+  const now = !stored?.enabled
+    ? "Disabled"
+    : storedIds.length === 0
+      ? "All workspaces"
+      : "Only " +
+        resolveGroups(storedIds, catalog.groups)
+          .map((g) => g.name)
+          .join(", ");
+  return (
+    <Dialog
+      open={body !== null}
+      onOpenChange={(o) => {
+        if (!o) onCancel();
+      }}
+    >
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Open {name} to every workspace?</DialogTitle>
+          <DialogDescription>
+            {name} becomes available to every workspace. Continue?
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="grid gap-1.5 rounded-md border border-border bg-secondary/30 px-4 py-3 text-sm">
+          <div className="flex justify-between gap-3">
+            <dt className="text-tertiary-foreground">Now</dt>
+            <dd className="text-right font-medium">{now}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-tertiary-foreground">After saving</dt>
+            <dd className="text-right font-medium">All workspaces</dd>
+          </div>
+        </dl>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="defaultInverted"
+            className="font-semibold"
+            onClick={() => body && onConfirm(body)}
+          >
+            Make available to all
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

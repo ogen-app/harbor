@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -11,6 +15,7 @@ import (
 
 	"github.com/ogen-app/harbor/src/logging"
 	"github.com/ogen-app/harbor/src/repository/ogenplatforms"
+	"github.com/ogen-app/harbor/src/repository/ogentenants"
 )
 
 // PlatformsHandler is the REST surface Harbor's UI calls to manage Ogen's
@@ -20,12 +25,16 @@ import (
 // list, create, whole-resource update (also how sort_order/reorder and the
 // enabled-from-edit-form persist), enable/disable, delete (with force), and the
 // global-limits panel.
+//
+// tenants resolves the group ids a platform's audience names, so a write that
+// lists a group Ogen doesn't know is refused with the ids spelled out.
 type PlatformsHandler struct {
-	client *ogenplatforms.Client
+	client  *ogenplatforms.Client
+	tenants *ogentenants.Client
 }
 
-func NewPlatformsHandler(client *ogenplatforms.Client) *PlatformsHandler {
-	return &PlatformsHandler{client: client}
+func NewPlatformsHandler(client *ogenplatforms.Client, tenants *ogentenants.Client) *PlatformsHandler {
+	return &PlatformsHandler{client: client, tenants: tenants}
 }
 
 // Register mounts the platforms routes behind auth. Only signed-in Harbor
@@ -107,6 +116,10 @@ func (h *PlatformsHandler) Create(c *fiber.Ctx) error {
 		return err
 	}
 	p.ID = "" // id is server-minted; ignore anything the client sent.
+	if err := h.validatePlatform(c.Context(), p); err != nil {
+		logPlatforms(c, start, err)
+		return err
+	}
 	out, cerr := h.client.Create(c.Context(), p)
 	logPlatforms(c, start, cerr)
 	if cerr != nil {
@@ -131,6 +144,10 @@ func (h *PlatformsHandler) Update(c *fiber.Ctx) error {
 		return err
 	}
 	p.ID = c.Params("id") // path is authoritative for the target.
+	if err := h.validatePlatform(c.Context(), p); err != nil {
+		logPlatforms(c, start, err)
+		return err
+	}
 	out, uerr := h.client.Update(c.Context(), p)
 	logPlatforms(c, start, uerr)
 	if uerr != nil {
@@ -228,6 +245,48 @@ func parsePlatformBody(c *fiber.Ctx) (ogenplatforms.Platform, error) {
 		return p, fiber.NewError(fiber.StatusBadRequest, "invalid request body")
 	}
 	return p, nil
+}
+
+// validatePlatform checks the two sub-messages Harbor owns the meaning of before
+// the write reaches Ogen. Unset sub-messages keep the stored values and need no
+// check. An audience naming groups needs the tenant-admin service to resolve
+// them; when it's down the write is refused (503) rather than sent unchecked.
+func (h *PlatformsHandler) validatePlatform(ctx context.Context, p ogenplatforms.Platform) error {
+	if p.Capabilities != nil {
+		switch p.Capabilities.ConnectMode {
+		case ogenplatforms.ConnectModeOAuth, ogenplatforms.ConnectModeTelegramBot:
+		default:
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf(
+				"Unknown connect mode %q: use %q or %q",
+				p.Capabilities.ConnectMode, ogenplatforms.ConnectModeOAuth, ogenplatforms.ConnectModeTelegramBot))
+		}
+	}
+	if p.Audience == nil || len(p.Audience.AllowedGroupIDs) == 0 {
+		return nil
+	}
+	groups, err := h.tenants.ListGroups(ctx)
+	if err != nil {
+		if isTierGroupUnavailable(err) {
+			return fiber.NewError(fiber.StatusServiceUnavailable,
+				"tenant-admin service unavailable, so the platform's groups can't be checked")
+		}
+		return fiber.NewError(fiber.StatusBadGateway, "couldn't load tenant groups to check the platform's groups")
+	}
+	known := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		known[g.ID] = true
+	}
+	var unknown []string
+	for _, id := range p.Audience.AllowedGroupIDs {
+		if !known[id] && !slices.Contains(unknown, id) {
+			unknown = append(unknown, id)
+		}
+	}
+	if len(unknown) > 0 {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf(
+			"These groups no longer exist: %s. Remove them from the list, then save", strings.Join(unknown, ", ")))
+	}
+	return nil
 }
 
 // isPlatformsUnavailable reports whether err means "platform-admin service can't
