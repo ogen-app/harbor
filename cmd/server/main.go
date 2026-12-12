@@ -32,6 +32,7 @@ import (
 	"github.com/ogen-app/harbor/src/repository/ogenannouncements"
 	"github.com/ogen-app/harbor/src/repository/ogenbilling"
 	"github.com/ogen-app/harbor/src/repository/ogenemail"
+	"github.com/ogen-app/harbor/src/repository/ogenfeedback"
 	"github.com/ogen-app/harbor/src/repository/ogeninvites"
 	"github.com/ogen-app/harbor/src/repository/ogenmodelconfig"
 	"github.com/ogen-app/harbor/src/repository/ogenplans"
@@ -220,6 +221,18 @@ func main() {
 		slog.Info("ogen tenant-invite-admin client configured", logging.AttrComponent, "boot", "addr", cfg.OgenGRPCAddr)
 	}
 
+	// FeedbackAdminService (the beta feedback inbox: triage, replies, Insights
+	// and settings). Same shared OGEN_GRPC_ADDR/OGEN_GRPC_TOKEN and
+	// never-block-boot contract.
+	feedbackClient, err := ogenfeedback.New(cfg.OgenGRPCAddr, cfg.OgenGRPCToken)
+	if err != nil {
+		fatal("init ogen feedback-admin client", err)
+	}
+	if feedbackClient != nil {
+		defer feedbackClient.Close()
+		slog.Info("ogen feedback-admin client configured", logging.AttrComponent, "boot", "addr", cfg.OgenGRPCAddr)
+	}
+
 	// ReceiptService (ProcessReceipt — CON-415, the receipt ingest of the Profit &
 	// loss page CON-420). Same shared OGEN_GRPC_ADDR/OGEN_GRPC_TOKEN and
 	// never-block-boot contract; unconfigured, received receipts wait as pending.
@@ -297,7 +310,7 @@ func main() {
 		fatal("load embedded ui", err)
 	}
 
-	app, err := server.New(context.Background(), db, ogenDB, analyticsDB, secretsClient, tenantsAdminClient, platformsAdminClient, plansAdminClient, emailClient, announcementsClient, modelConfigClient, billingClient, invitesClient, financeSvc, lifecycleSvc, cfg, uiFS)
+	app, err := server.New(context.Background(), db, ogenDB, analyticsDB, secretsClient, tenantsAdminClient, platformsAdminClient, plansAdminClient, emailClient, announcementsClient, modelConfigClient, billingClient, invitesClient, feedbackClient, financeSvc, lifecycleSvc, cfg, uiFS)
 	if err != nil {
 		fatal("init server", err)
 	}
