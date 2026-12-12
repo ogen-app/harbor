@@ -629,11 +629,11 @@ func checkMessageLength(body string) error {
 const unavailableMessage = "Ogen's feedback service is unreachable"
 
 // isFeedbackUnavailable reports whether err means Ogen can't be reached right
-// now: the client is unconfigured, or the call failed with Unavailable or a
-// deadline.
+// now: the client is unconfigured, the call failed with Unavailable or a
+// deadline, or the Ogen it reached doesn't serve FeedbackAdminService yet.
 func isFeedbackUnavailable(err error) bool {
 	switch status.Code(err) {
-	case codes.Unavailable, codes.DeadlineExceeded:
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Unimplemented:
 		return true
 	}
 	return errors.Is(err, ogenfeedback.ErrUnavailable)
