@@ -339,6 +339,21 @@ func TestFeedbackUnavailable(t *testing.T) {
 	}
 }
 
+// An Ogen that doesn't serve FeedbackAdminService yet answers Unimplemented:
+// reads degrade softly and writes are 503, as when Ogen is down.
+func TestFeedbackNotDeployedIsUnavailable(t *testing.T) {
+	fx := newFeedbackFixture(t, signedIn)
+	fx.fake.err = status.Error(codes.Unimplemented, "unknown service feedback.v1.FeedbackAdminService")
+	for _, path := range []string{"/api/feedback", "/api/feedback/counts", "/api/feedback/insights"} {
+		if code, body := fx.do(t, "GET", path, ""); code != fiber.StatusOK || body["available"] != false {
+			t.Errorf("%s = %d %v, want a soft 200", path, code, body)
+		}
+	}
+	if code, body := fx.do(t, "POST", "/api/feedback/assign", `{"ids":["f1"]}`); code != fiber.StatusServiceUnavailable || body["error"] != "ogen_unavailable" {
+		t.Errorf("assign = %d %v, want 503 ogen_unavailable", code, body)
+	}
+}
+
 func TestFeedbackAdminsAndTemplates(t *testing.T) {
 	fx := newFeedbackFixture(t, signedIn)
 	resp, err := fx.app.Test(httptest.NewRequest("GET", "/api/feedback/admins", nil))
