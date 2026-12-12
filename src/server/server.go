@@ -24,6 +24,7 @@ import (
 	"github.com/ogen-app/harbor/src/repository/ogenannouncements"
 	"github.com/ogen-app/harbor/src/repository/ogenbilling"
 	"github.com/ogen-app/harbor/src/repository/ogenemail"
+	"github.com/ogen-app/harbor/src/repository/ogenfeedback"
 	"github.com/ogen-app/harbor/src/repository/ogeninvites"
 	"github.com/ogen-app/harbor/src/repository/ogenmodelconfig"
 	"github.com/ogen-app/harbor/src/repository/ogenplans"
@@ -38,7 +39,7 @@ import (
 // Harbor runs as a single binary. ogenDB and analyticsDB are pools to Ogen's
 // (external) control-plane and analytics databases — either may be nil when
 // Ogen is unreachable; they are held for forthcoming Ogen-backed handlers.
-func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogensecrets.Client, tenantsAdminClient *ogentenants.Client, platformsAdminClient *ogenplatforms.Client, plansAdminClient *ogenplans.Client, emailClient *ogenemail.Client, announcementsClient *ogenannouncements.Client, modelConfigClient *ogenmodelconfig.Client, billingClient *ogenbilling.Client, invitesClient *ogeninvites.Client, financeSvc *finance.Service, lifecycleSvc *lifecycle.Service, cfg *config.Config, uiFS fs.FS) (*fiber.App, error) {
+func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogensecrets.Client, tenantsAdminClient *ogentenants.Client, platformsAdminClient *ogenplatforms.Client, plansAdminClient *ogenplans.Client, emailClient *ogenemail.Client, announcementsClient *ogenannouncements.Client, modelConfigClient *ogenmodelconfig.Client, billingClient *ogenbilling.Client, invitesClient *ogeninvites.Client, feedbackClient *ogenfeedback.Client, financeSvc *finance.Service, lifecycleSvc *lifecycle.Service, cfg *config.Config, uiFS fs.FS) (*fiber.App, error) {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: defaultErrorHandler,
 	})
@@ -67,6 +68,7 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 	userRepo := harbor.NewUserRepository(db)
 	sessionRepo := harbor.NewSessionRepository(db)
 	healthRepo := harbor.NewHealthRepository(db)
+	feedbackTemplateRepo := harbor.NewFeedbackTemplateRepository(db)
 	// External Ogen control-plane + analytics pools (may be nil until reachable;
 	// the repositories report that as an unavailable state).
 	tenantRepo := ogen.NewTenantRepository(ogenDB)
@@ -120,6 +122,7 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 	handlers.NewModelConfigHandler(modelConfigClient, tenantsAdminClient).Register(app, requireAuth)
 	handlers.NewBillingHandler(billingClient, cfg.OgenAppBaseURL).Register(app, requireAuth)
 	handlers.NewInvitesHandler(invitesClient, handlers.NewOperatorLookup(userRepo)).Register(app, requireAuth)
+	handlers.NewFeedbackHandler(feedbackClient, handlers.NewOperatorIdentity(userRepo), userRepo, feedbackTemplateRepo).Register(app, requireAuth)
 	// CON-420: the Profit & loss page over Harbor's own finance ledger.
 	if financeSvc != nil {
 		handlers.NewPnLHandler(financeSvc, tenantRepo, handlers.NewOperatorLookup(userRepo), billingClient).Register(app, requireAuth)
