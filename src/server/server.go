@@ -122,7 +122,9 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 	handlers.NewModelConfigHandler(modelConfigClient, tenantsAdminClient).Register(app, requireAuth)
 	handlers.NewBillingHandler(billingClient, cfg.OgenAppBaseURL).Register(app, requireAuth)
 	handlers.NewInvitesHandler(invitesClient, handlers.NewOperatorLookup(userRepo)).Register(app, requireAuth)
-	handlers.NewFeedbackHandler(feedbackClient, handlers.NewOperatorIdentity(userRepo), userRepo, feedbackTemplateRepo).Register(app, requireAuth)
+	handlers.NewFeedbackHandler(feedbackClient, handlers.NewOperatorIdentity(userRepo), userRepo, feedbackTemplateRepo, handlers.FeedbackLinks{
+		OgenAppURL: cfg.OgenAppBaseURL, SentryOrgURL: cfg.SentryOrgURL,
+	}).Register(app, requireAuth)
 	// CON-420: the Profit & loss page over Harbor's own finance ledger.
 	if financeSvc != nil {
 		handlers.NewPnLHandler(financeSvc, tenantRepo, handlers.NewOperatorLookup(userRepo), billingClient).Register(app, requireAuth)

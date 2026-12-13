@@ -68,15 +68,21 @@ func candidates(reqPath string) []string {
 	return append(c, "index.html") // SPA fallback for unknown routes
 }
 
-// dynamicShell maps a request path to the exported client shell that renders it,
-// for dynamic routes whose params can't be prerendered. Next's static export
-// emits the /tenants/[id] page once as tenants/_.html; the client reads the real
-// id from the URL (see ui/src/app/(main)/tenants/[id]/page.tsx). Keep the shell
-// path in sync with that route's generateStaticParams sentinel. Returns "" for
-// paths that aren't a dynamic route.
+// dynamicRoutes are the dynamic routes whose params can't be prerendered. Next's
+// static export emits each page once as <prefix>_.html; the client reads the
+// real param from the URL (see ui/src/app/(main)/tenants/[id]/page.tsx and
+// feedback/[ref]/page.tsx). Keep these in sync with those routes'
+// generateStaticParams sentinels.
+var dynamicRoutes = []string{"tenants/", "feedback/"}
+
+// dynamicShell maps a request path to the exported client shell that renders
+// it, or "" for paths that aren't a dynamic route. A page exported under the
+// same prefix (feedback/insights) is found before this fallback.
 func dynamicShell(reqPath string) string {
-	if seg, ok := strings.CutPrefix(reqPath, "tenants/"); ok && seg != "" && !strings.Contains(seg, "/") {
-		return "tenants/_.html"
+	for _, prefix := range dynamicRoutes {
+		if seg, ok := strings.CutPrefix(reqPath, prefix); ok && seg != "" && !strings.Contains(seg, "/") {
+			return prefix + "_.html"
+		}
 	}
 	return ""
 }

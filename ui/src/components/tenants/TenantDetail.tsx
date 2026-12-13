@@ -48,6 +48,7 @@ import { EmailsCard } from "@/components/tenants/EmailsCard";
 import { AccessCard } from "@/components/tenants/AccessCard";
 import { TenantBillingCard } from "@/components/billing/TenantBillingCard";
 import { TenantPnlTab } from "./TenantPnlTab";
+import { TenantFeedbackTab } from "@/components/feedback/TenantFeedbackTab";
 import { TenantLifecycleCard } from "./lifecycle/TenantLifecycleCard";
 import { BillingStatusBadge } from "@/components/billing/format";
 
@@ -446,13 +447,14 @@ function ZernioSection({ state, total }: { state: ZernioState; total: number }) 
 // Zernio accounts and token cost; "Recent activity" the activity card;
 // "Emails" the per-tenant email log (CON-192); "Billing" the subscriptions,
 // comp/exempt flag and webhook log (CON-327); "Profit & loss" whether the
-// tenant makes money (CON-433).
+// tenant makes money (CON-433); "Feedback" what its users sent.
 const DETAIL_TABS = [
   "General information",
   "Recent activity",
   "Emails",
   "Billing",
   "Profit & loss",
+  "Feedback",
 ] as const;
 
 // Deep-link keys for ?tab=, where the lower-cased label won't do.
@@ -815,6 +817,17 @@ export function TenantDetail() {
             tabIndex={0}
           >
             <TenantPnlTab tenant={t} />
+          </div>
+        )}
+
+        {tab === 5 && (
+          <div
+            role="tabpanel"
+            id={tabPanelId(5)}
+            aria-labelledby={tabId(5)}
+            tabIndex={0}
+          >
+            <TenantFeedbackTab tenantId={t.id} />
           </div>
         )}
       </div>
