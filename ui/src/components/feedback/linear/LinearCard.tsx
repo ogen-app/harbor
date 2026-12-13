@@ -113,7 +113,8 @@ function LinkView({
       {link.movedFrom.map((d) => (
         <div key={d.issueId} className="rounded-[3px] border border-border bg-secondary px-3 py-2 text-xs">
           Linear marked <b>{d.identifier}</b> a duplicate of {i.identifier}. Harbor moved the items here and tracks {i.identifier}{" "}
-          now. To undo it, unmark the duplicate in Linear.
+          now. To move the feedback back, unmark the duplicate in Linear, link the feedback to {d.identifier}, then unlink it from
+          this issue.
         </div>
       ))}
 
