@@ -279,7 +279,8 @@ default lives in `src/config/config.go`.
 | `OGEN_DATABASE_DSN` | Ogen control-plane Postgres (read/write, never migrated). Empty disables; connect failure is non-fatal. |
 | `ANALYTICS_DSN` | Ogen analytics / TimescaleDB (read, never migrated). Empty disables; connect failure is non-fatal. |
 | `OGEN_GRPC_ADDR` / `OGEN_GRPC_TOKEN` | Ogen's internal gRPC admin services (e.g. `localhost:9091`); the token must match Ogen's `GRPC_AUTH_TOKEN`. Empty address disables the gRPC-backed features. |
-| `OGEN_APP_BASE_URL` | Ogen's public app origin (e.g. `https://app.getogen.com`); the Billing page builds the free-month share link from it. Empty hides the link. |
+| `OGEN_APP_BASE_URL` | Ogen's public app origin (e.g. `https://app.getogen.com`); the Billing page builds the free-month share link from it, and a feedback item links the reported post under it. Empty hides the links. |
+| `SENTRY_ORG_URL` | The Sentry organisation the Ogen apps report to (e.g. `https://ogen.sentry.io`); a feedback item links its trace and session replay under it. Empty shows the ids without links. |
 | `DEBUG` / `LOG_LEVEL` / `LOG_FORMAT` | Verbose bun query logging + structured-log level (`debug…error`) and format (`json`/`text`). |
 | `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | Connection-pool sizing. |
 | `CORS_ALLOWED_ORIGINS` | Only if the UI is served from a separate origin (default empty = same-origin; never `*` with credentials). |

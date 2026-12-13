@@ -155,7 +155,9 @@ func newFeedbackFixture(t *testing.T, op Operator) *feedbackFixture {
 	tmpl := &memTemplates{}
 	app := fiber.New()
 	identity := func(*fiber.Ctx) (Operator, error) { return op, nil }
-	NewFeedbackHandler(client, identity, adminList{{Email: "ira@ogen.app", Name: "Ira"}}, tmpl).Register(app, passAuth)
+	NewFeedbackHandler(client, identity, adminList{{Email: "ira@ogen.app", Name: "Ira"}}, tmpl, FeedbackLinks{
+		OgenAppURL: "https://app.ogen.test/", SentryOrgURL: "https://ogen.sentry.io",
+	}).Register(app, passAuth)
 	return &feedbackFixture{app: app, fake: fake, templates: tmpl}
 }
 
@@ -316,7 +318,7 @@ func TestFeedbackErrorMapping(t *testing.T) {
 
 func TestFeedbackUnavailable(t *testing.T) {
 	app := fiber.New()
-	NewFeedbackHandler(nil, func(*fiber.Ctx) (Operator, error) { return signedIn, nil }, adminList{}, &memTemplates{}).Register(app, passAuth)
+	NewFeedbackHandler(nil, func(*fiber.Ctx) (Operator, error) { return signedIn, nil }, adminList{}, &memTemplates{}, FeedbackLinks{}).Register(app, passAuth)
 	fx := &feedbackFixture{app: app}
 	for _, path := range []string{"/api/feedback", "/api/feedback/counts", "/api/feedback/insights"} {
 		code, body := fx.do(t, "GET", path, "")
@@ -364,6 +366,11 @@ func TestFeedbackAdminsAndTemplates(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&admins)
 	if len(admins) != 1 || admins[0]["email"] != "ira@ogen.app" || admins[0]["name"] != "Ira" {
 		t.Errorf("admins = %v", admins)
+	}
+
+	if code, links := fx.do(t, "GET", "/api/feedback/config", ""); code != fiber.StatusOK ||
+		links["ogenAppUrl"] != "https://app.ogen.test" || links["sentryOrgUrl"] != "https://ogen.sentry.io" {
+		t.Errorf("config = %d %v", code, links)
 	}
 
 	code, created := fx.do(t, "POST", "/api/feedback/templates", `{"title":"  Thanks  ","body":"Hi {first_name}"}`)

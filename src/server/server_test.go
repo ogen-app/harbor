@@ -21,11 +21,14 @@ import (
 func newTestApp(t *testing.T) (*fiber.App, *sql.DB) {
 	t.Helper()
 	uiFS := fstest.MapFS{
-		"index.html":          {Data: []byte("<html>INDEX</html>")},
-		"audits.html":         {Data: []byte("<html>AUDITS</html>")},
-		"tenants.html":        {Data: []byte("<html>TENANTS</html>")},
-		"tenants/_.html":      {Data: []byte("<html>TENANT_SHELL</html>")},
-		"_next/static/app.js": {Data: []byte("console.log('app')")},
+		"index.html":             {Data: []byte("<html>INDEX</html>")},
+		"audits.html":            {Data: []byte("<html>AUDITS</html>")},
+		"tenants.html":           {Data: []byte("<html>TENANTS</html>")},
+		"tenants/_.html":         {Data: []byte("<html>TENANT_SHELL</html>")},
+		"feedback.html":          {Data: []byte("<html>FEEDBACK</html>")},
+		"feedback/_.html":        {Data: []byte("<html>FEEDBACK_ITEM_SHELL</html>")},
+		"feedback/insights.html": {Data: []byte("<html>FEEDBACK_INSIGHTS</html>")},
+		"_next/static/app.js":    {Data: []byte("console.log('app')")},
 	}
 	sqldb, err := sql.Open("pgx", "postgres://unused")
 	if err != nil {
@@ -56,6 +59,9 @@ func TestServeUI(t *testing.T) {
 		{"tenants list resolves .html", "/tenants", 200, "TENANTS", false},
 		{"tenant detail serves the client shell", "/tenants/abc123", 200, "TENANT_SHELL", false},
 		{"tenant detail shell served directly", "/tenants/_", 200, "TENANT_SHELL", false},
+		{"feedback inbox resolves .html", "/feedback", 200, "FEEDBACK", false},
+		{"feedback item serves the client shell", "/feedback/FB-1042", 200, "FEEDBACK_ITEM_SHELL", false},
+		{"feedback insights is its own page, not the item shell", "/feedback/insights", 200, "FEEDBACK_INSIGHTS", false},
 		{"asset served with immutable cache", "/_next/static/app.js", 200, "console.log", true},
 		{"unknown route falls back to index (SPA)", "/does/not/exist", 200, "INDEX", false},
 		{"unknown api is JSON 404, not the SPA shell", "/api/nope", 404, "error", false},

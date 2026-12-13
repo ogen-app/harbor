@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
+import { useEffect, useState } from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { api, monthLong } from "./format";
 import { PnlDailyChart } from "./PnlDailyChart";
 import { PnlMonthlyChart } from "./PnlMonthlyChart";
@@ -85,7 +85,7 @@ export function PnlChartCard({
               : "Two charts, one axis each: running totals on top, the daily AI cost that drives them below."}
           </p>
         </div>
-        <ViewSwitch value={view} onChange={choose} />
+        <Segmented options={VIEWS} value={view} onChange={choose} label="Chart period" />
       </div>
 
       {!revenueAvailable && (
@@ -107,44 +107,5 @@ export function PnlChartCard({
         </div>
       )}
     </section>
-  );
-}
-
-// ViewSwitch is a two-option segmented control (a radio group: ←/→ move).
-function ViewSwitch({ value, onChange }: { value: View; onChange: (v: View) => void }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onKeyDown = (e: React.KeyboardEvent, i: number) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    const next = (i + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length;
-    onChange(VIEWS[next].key);
-    refs.current[next]?.focus();
-  };
-  return (
-    <div role="radiogroup" aria-label="Chart period" className="flex shrink-0 rounded-[3px] border border-border bg-secondary p-0.5">
-      {VIEWS.map((v, i) => {
-        const on = v.key === value;
-        return (
-          <button
-            key={v.key}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onChange(v.key)}
-            onKeyDown={(e) => onKeyDown(e, i)}
-            className={cn(
-              "cursor-pointer rounded-[2px] px-4 py-1.5 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-              on ? "border border-border bg-primary font-medium text-foreground" : "border border-transparent text-secondary-foreground hover:text-foreground",
-            )}
-          >
-            {v.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }

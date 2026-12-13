@@ -39,9 +39,11 @@ import {
     MailAdd01Icon,
     Door01Icon,
     ChartLineData01Icon,
+    BubbleChatIcon,
 } from "@hugeicons/core-free-icons";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useSignupSettings } from "@/components/invites/useSignupSettings";
+import { useFeedbackCounts } from "@/components/feedback/useFeedbackCounts";
 import { logout } from "@/lib/auth";
 
 // Nav items render Hugeicons (https://hugeicons.com) via <HugeiconsIcon/>, taking
@@ -53,7 +55,8 @@ type NavItem = {
     href: string;
     // signupMode renders the persistent INVITE-ONLY / OPEN pill on the row —
     // Harbor has no global header, so the mode badge lives here (CON-334).
-    badge?: "signupMode";
+    // feedbackNew counts the feedback waiting in the inbox.
+    badge?: "signupMode" | "feedbackNew";
 };
 
 const NAV_GROUPS: { header: string; items: NavItem[] }[] = [
@@ -69,6 +72,12 @@ const NAV_GROUPS: { header: string; items: NavItem[] }[] = [
                 badge: "signupMode",
             },
             { icon: Activity03Icon, label: "Activity", href: "/activity" },
+            {
+                icon: BubbleChatIcon,
+                label: "Feedback",
+                href: "/feedback",
+                badge: "feedbackNew",
+            },
             {
                 icon: UserGroupIcon,
                 label: "Tiers and groups",
@@ -197,6 +206,9 @@ export function AppSidebar({
     useHotkeys("g>u", () => router.push("/signup-mode"), {
         preventDefault: true,
     });
+    useHotkeys("g>f", () => router.push("/feedback"), {
+        preventDefault: true,
+    });
 
     return (
         <aside
@@ -292,6 +304,8 @@ export function AppSidebar({
                                     </span>
                                     {item.badge === "signupMode" &&
                                         !collapsed && <SignupModePill />}
+                                    {item.badge === "feedbackNew" &&
+                                        !collapsed && <FeedbackNewPill />}
                                 </Link>
                             );
                         })}
@@ -350,6 +364,22 @@ export function AppSidebar({
                 </DropdownMenu>
             </div>
         </aside>
+    );
+}
+
+// FeedbackNewPill is the count of New feedback on the FEEDBACK nav row, a black
+// pill. Hidden at zero and while the feedback service is unavailable.
+function FeedbackNewPill() {
+    const { available, counts } = useFeedbackCounts();
+    const n = counts.new ?? 0;
+    if (!available || n === 0) return null;
+    return (
+        <span
+            aria-label={`${n} new`}
+            className="ml-auto shrink-0 rounded-full bg-foreground px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums text-primary"
+        >
+            {n > 99 ? "99+" : n}
+        </span>
     );
 }
 

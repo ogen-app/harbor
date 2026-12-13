@@ -57,19 +57,30 @@ type AdminDirectory interface {
 	List(ctx context.Context) ([]models.User, error)
 }
 
+// FeedbackLinks are the outside origins an item's context links into: Ogen's
+// app (a reported post) and the Sentry organisation (its trace and replay).
+// Empty ones render as plain text.
+type FeedbackLinks struct {
+	OgenAppURL   string `json:"ogenAppUrl"`
+	SentryOrgURL string `json:"sentryOrgUrl"`
+}
+
 // FeedbackHandler is the REST surface of the beta feedback inbox: a thin
 // adapter over Ogen's FeedbackAdminService that adds the signed-in admin as
-// the actor of every write, plus the admins list for the assignee picker and
-// the reply templates Harbor stores itself.
+// the actor of every write, plus the admins list for the assignee picker, the
+// reply templates Harbor stores itself and the links the item page builds.
 type FeedbackHandler struct {
 	client    *ogenfeedback.Client
 	operator  OperatorIdentity
 	admins    AdminDirectory
 	templates harbor.FeedbackTemplateRepository
+	links     FeedbackLinks
 }
 
-func NewFeedbackHandler(client *ogenfeedback.Client, operator OperatorIdentity, admins AdminDirectory, templates harbor.FeedbackTemplateRepository) *FeedbackHandler {
-	return &FeedbackHandler{client: client, operator: operator, admins: admins, templates: templates}
+func NewFeedbackHandler(client *ogenfeedback.Client, operator OperatorIdentity, admins AdminDirectory, templates harbor.FeedbackTemplateRepository, links FeedbackLinks) *FeedbackHandler {
+	links.OgenAppURL = strings.TrimRight(links.OgenAppURL, "/")
+	links.SentryOrgURL = strings.TrimRight(links.SentryOrgURL, "/")
+	return &FeedbackHandler{client: client, operator: operator, admins: admins, templates: templates, links: links}
 }
 
 // Register mounts the inbox routes behind auth. The fixed paths come before
@@ -81,6 +92,7 @@ func (h *FeedbackHandler) Register(app *fiber.App, requireAuth fiber.Handler) {
 	app.Get("/api/feedback/settings", requireAuth, h.Settings)
 	app.Put("/api/feedback/settings", requireAuth, h.UpdateSettings)
 	app.Get("/api/feedback/admins", requireAuth, h.Admins)
+	app.Get("/api/feedback/config", requireAuth, h.Config)
 	app.Get("/api/feedback/templates", requireAuth, h.ListTemplates)
 	app.Post("/api/feedback/templates", requireAuth, h.CreateTemplate)
 	app.Put("/api/feedback/templates/:id", requireAuth, h.UpdateTemplate)
@@ -266,6 +278,16 @@ func (h *FeedbackHandler) UpdateSettings(c *fiber.Ctx) error {
 		return mapFeedbackError(err)
 	}
 	return c.JSON(out)
+}
+
+// Config godoc
+// @Summary  The outside origins the item page links into
+// @Tags     feedback
+// @Produce  json
+// @Success  200  {object}  FeedbackLinks
+// @Router   /api/feedback/config [get]
+func (h *FeedbackHandler) Config(c *fiber.Ctx) error {
+	return c.JSON(h.links)
 }
 
 type feedbackAdmin struct {

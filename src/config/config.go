@@ -51,6 +51,11 @@ type Config struct {
 	// from it ({OgenAppBaseURL}/signup?plan=<tier_id>, CON-327); empty hides it.
 	OgenAppBaseURL string `envconfig:"OGEN_APP_BASE_URL" default:""`
 
+	// SentryOrgURL is the Sentry organisation the Ogen apps report to (e.g.
+	// https://ogen.sentry.io). The feedback item page links a report's trace
+	// and session replay under it; empty shows the ids without links.
+	SentryOrgURL string `envconfig:"SENTRY_ORG_URL" default:""`
+
 	// OgenWebhookSecret authenticates Ogen's inbound "new tenant registered"
 	// webhook (CON-229): POST /api/webhooks/tenant-registered is public (Ogen has
 	// no operator session), so the HMAC-SHA256 signature is the only gate. The
