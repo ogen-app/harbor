@@ -28,8 +28,9 @@ const (
 
 // Operator is the signed-in admin a write is made by.
 type Operator struct {
-	Email string
-	Name  string
+	Email   string
+	Name    string
+	Picture string // the Google avatar, for issues created "via Ogen Harbor"
 }
 
 // OperatorIdentity resolves the signed-in operator's email and name. It is
@@ -47,7 +48,7 @@ func NewOperatorIdentity(users harbor.UserRepository) OperatorIdentity {
 		if err != nil {
 			return Operator{}, err
 		}
-		return Operator{Email: u.Email, Name: u.Name}, nil
+		return Operator{Email: u.Email, Name: u.Name, Picture: u.Picture}, nil
 	}
 }
 

@@ -19,6 +19,7 @@ import { HttpError } from "@/components/pnl/format";
 import { errorMessage, getSettings, updateSettings } from "./api";
 import { PROMPT_LABEL } from "./labels";
 import type { FeedbackSettings } from "./types";
+import { LinearSettings } from "./linear/LinearSettings";
 
 const PROMPT_KEYS = ["first_post", "first_campaign", "day_14"];
 
@@ -178,6 +179,7 @@ export function SettingsDrawer({ open, onOpenChange }: { open: boolean; onOpenCh
                 </div>
               </Section>
               {error && !error.field && <p className="pt-2 text-sm text-destructive">{error.message}</p>}
+              <LinearSettings />
             </>
           )}
         </DrawerBody>

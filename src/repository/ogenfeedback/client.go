@@ -458,6 +458,36 @@ func (c *Client) EditMessage(ctx context.Context, id, body string, a Actor) (Mes
 	})
 }
 
+// LinkMode is how SetIssueLinks treats an item's existing links.
+type LinkMode string
+
+const (
+	LinksAdd     LinkMode = "add"     // add these, or update their snapshot
+	LinksRemove  LinkMode = "remove"  // drop these, matched on issue id
+	LinksReplace LinkMode = "replace" // these become the item's only links
+)
+
+// SetIssueLinks records the Linear issues items are linked to, as Harbor
+// last saw them.
+func (c *Client) SetIssueLinks(ctx context.Context, ids []string, links []IssueLink, mode LinkMode, a Actor) (BulkResult, error) {
+	return call(ctx, c, 0, func(ctx context.Context) (BulkResult, error) {
+		pl := make([]*feedbackv1.IssueLink, 0, len(links))
+		for _, l := range links {
+			pl = append(pl, &feedbackv1.IssueLink{
+				Provider: l.Provider, IssueId: l.IssueID, Key: l.Key, Url: l.URL, Title: l.Title,
+				StateType: l.StateType, StateName: l.StateName, SyncedAt: tsPtr(l.SyncedAt),
+			})
+		}
+		resp, err := c.rpc.SetIssueLinks(ctx, &feedbackv1.SetIssueLinksRequest{
+			FeedbackIds: ids, Links: pl, Mode: string(mode), Actor: actorToProto(a),
+		})
+		if err != nil {
+			return BulkResult{}, err
+		}
+		return bulk(resp.GetUpdated(), resp.GetSkipped()), nil
+	})
+}
+
 // GetInsights reads the inbox numbers for a range.
 func (c *Client) GetInsights(ctx context.Context, q InsightsQuery) (Insights, error) {
 	return call(ctx, c, insightsTimeout, func(ctx context.Context) (Insights, error) {

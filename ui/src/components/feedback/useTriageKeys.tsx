@@ -9,7 +9,7 @@ import { Kbd } from "./bits";
 const GUARDED =
   'input, textarea, select, [role="combobox"], [role="textbox"], [role="menu"], [role="listbox"], [role="dialog"], [role="grid"], [role="tree"]';
 
-export type TriageKey = "x" | "a" | "s" | "r" | "n" | "m" | "t" | "?";
+export type TriageKey = "x" | "a" | "s" | "r" | "n" | "m" | "t" | "c" | "l" | "?";
 
 // useTriageKeys binds single-key triage shortcuts at the page level. J/K and
 // Enter move and open rows through useRowKeyboardNav; these act on the
@@ -46,6 +46,8 @@ const SHORTCUTS: [string, string][] = [
   ["A", "Assign to me"],
   ["T", "Tag"],
   ["M", "Merge into…"],
+  ["C", "Create a Linear issue"],
+  ["L", "Link to a Linear issue"],
   ["R", "Reply"],
   ["N", "Internal note"],
   ["/", "Filter"],

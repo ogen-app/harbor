@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeftIcon, ArrowRightIcon, ArrowsMergeIcon, CopyIcon, DotsThreeIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, ArrowRightIcon, ArrowsMergeIcon, CopyIcon, DotsThreeIcon, LinkIcon, PlusIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -27,7 +27,14 @@ import { Composer, type ComposerHandle, type ComposerMode } from "./Composer";
 import { Conversation } from "./Conversation";
 import { MessageCard } from "./MessageCard";
 import { ContextCard, FromCard, TagsCard } from "./SideCards";
-import type { FeedbackDetail } from "../types";
+import type { FeedbackDetail, FeedbackStatus } from "../types";
+import { SettingsDrawer } from "../SettingsDrawer";
+import * as lin from "../linear/api";
+import { CreateIssueDrawer } from "../linear/CreateIssueDrawer";
+import { LinearCard, SuggestionBanner, summariesFor } from "../linear/LinearCard";
+import { LinkIssueDrawer } from "../linear/LinkIssueDrawer";
+import type { LinearCardData } from "../linear/types";
+import { usePolled } from "../linear/usePolled";
 
 // refFromLocation reads the item reference (FB-1042 or an id) from the URL;
 // the page is one static shell for every item (see feedback/[ref]/page.tsx).
@@ -122,10 +129,33 @@ export function ItemView() {
     return () => window.removeEventListener("focus", onFocus);
   }, []);
 
-  const reload = useCallback(() => setVersion((v) => v + 1), []);
-  const flow = useStatusFlow(reload);
   const detail = load.state === "ready" ? load.detail : null;
   const item = detail?.feedback.summary;
+  const itemId = item?.id ?? "";
+  // The Linear card, polled every 30 s while the page is visible.
+  const linearCard = usePolled<LinearCardData | null>(
+    (signal) => (itemId ? lin.card(itemId, signal) : Promise.resolve(null)),
+    [itemId],
+  );
+  const reloadCard = linearCard.reload;
+  const reload = useCallback(() => {
+    setVersion((v) => v + 1);
+    reloadCard();
+  }, [reloadCard]);
+  const flow = useStatusFlow(reload);
+  const [linearDrawer, setLinearDrawer] = useState<"create" | "link" | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // decide opens the status flow for an issue's items: this one, or all of
+  // them when the issue's decision covers several.
+  const decide = useCallback(
+    async (issueKey: string, ids: string[], status: Exclude<FeedbackStatus, "new">) => {
+      if (!item) return;
+      const items = ids.length === 1 && ids[0] === item.id ? [item] : await summariesFor(issueKey, ids).catch(() => [item]);
+      void flow.request(items, status);
+    },
+    [item, flow],
+  );
 
   const doAssign = async (email: string) => {
     if (!item) return;
@@ -157,6 +187,8 @@ export function ItemView() {
       m: () => item && void flow.request([item], "duplicate"),
       r: () => composer.current?.focus("reply"),
       n: () => composer.current?.focus("note"),
+      c: () => setLinearDrawer("create"),
+      l: () => setLinearDrawer("link"),
       "?": () => setShortcutsOpen(true),
     },
     !!item,
@@ -250,6 +282,14 @@ export function ItemView() {
                 <ArrowsMergeIcon className="size-4" />
                 Merge into…
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setLinearDrawer("create")}>
+                <PlusIcon className="size-4" />
+                Create Linear issue
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setLinearDrawer("link")}>
+                <LinkIcon className="size-4" />
+                Link to Linear issue
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => void copyLink()}>
                 <CopyIcon className="size-4" />
                 Copy link
@@ -279,7 +319,13 @@ export function ItemView() {
             . Its tester follows that item now.
           </p>
         )}
-        {/* The Linear suggestions banner goes here with the Linear integration. */}
+        <SuggestionBanner
+          data={linearCard.value}
+          detail={detail}
+          decide={(k, ids, s) => void decide(k, ids, s)}
+          onChanged={reload}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
         <div className="flex flex-col gap-6 min-[1200px]:flex-row min-[1200px]:items-start">
           <div className="min-w-0 flex-1 space-y-6">
@@ -293,7 +339,16 @@ export function ItemView() {
             </Card>
           </div>
           <aside className="w-full shrink-0 space-y-6 min-[1200px]:w-[400px]">
-            {/* The Linear card goes here with the Linear integration. */}
+            <LinearCard
+              data={linearCard.value}
+              error={linearCard.error}
+              feedbackId={item.id}
+              decide={(k, ids, s) => void decide(k, ids, s)}
+              onChanged={reload}
+              onCreate={() => setLinearDrawer("create")}
+              onLink={() => setLinearDrawer("link")}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
             <FromCard detail={detail} />
             <ContextCard detail={detail} />
             <TagsCard item={item} open={tagOpen} onOpenChange={setTagOpen} onChanged={reload} />
@@ -305,6 +360,15 @@ export function ItemView() {
       </div>
 
       {flow.node}
+      <CreateIssueDrawer items={linearDrawer === "create" ? [item] : null} onClose={() => setLinearDrawer(null)} onCreated={reload} />
+      <LinkIssueDrawer items={linearDrawer === "link" ? [item] : null} onClose={() => setLinearDrawer(null)} onLinked={reload} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onOpenChange={(o) => {
+          setSettingsOpen(o);
+          if (!o) reloadCard();
+        }}
+      />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </main>
   );

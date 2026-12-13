@@ -56,6 +56,20 @@ type Config struct {
 	// and session replay under it; empty shows the ids without links.
 	SentryOrgURL string `envconfig:"SENTRY_ORG_URL" default:""`
 
+	// HarborPublicURL is Harbor's own public origin (e.g.
+	// https://harbor.getogen.com). The link-back card on a Linear issue
+	// points at the inbox under it; empty skips the card.
+	HarborPublicURL string `envconfig:"HARBOR_PUBLIC_URL" default:""`
+
+	// The Linear integration of the feedback inbox. Harbor authenticates as
+	// the Ogen Harbor OAuth app with client_credentials; empty id or secret
+	// leaves Linear disconnected. LINEAR_WEBHOOK_SECRET verifies Linear's
+	// webhook (empty rejects it), and LINEAR_JOBS runs the 6-hourly reconcile.
+	LinearClientID      string `envconfig:"LINEAR_CLIENT_ID" default:""`
+	LinearClientSecret  string `envconfig:"LINEAR_CLIENT_SECRET" default:""`
+	LinearWebhookSecret string `envconfig:"LINEAR_WEBHOOK_SECRET" default:""`
+	LinearJobs          bool   `envconfig:"LINEAR_JOBS" default:"true"`
+
 	// OgenWebhookSecret authenticates Ogen's inbound "new tenant registered"
 	// webhook (CON-229): POST /api/webhooks/tenant-registered is public (Ogen has
 	// no operator session), so the HMAC-SHA256 signature is the only gate. The
