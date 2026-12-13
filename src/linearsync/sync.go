@@ -79,9 +79,10 @@ func diff(prev, cur harbor.LinearIssue, actor string, at time.Time) []harbor.Lin
 // Apply takes in what Linear now says about an issue Harbor tracks: it stores
 // it, records what changed, refreshes the snapshot on every linked item, and
 // moves the items by the mapping (or follows the canonical issue of a
-// duplicate). Each step is safe to repeat, so a retried webhook or a
-// reconcile after one changes nothing twice. It returns the number of
-// changes.
+// duplicate). Ogen is brought up to date first and Harbor's own row last, so
+// a step that fails leaves Harbor at the old state and the retry (webhook or
+// reconcile) redoes every step; each is safe to repeat. It returns the number
+// of changes.
 func (s *Service) Apply(ctx context.Context, issue linear.Issue, actor string) (int, error) {
 	prev, err := s.repo.Issue(ctx, issue.ID)
 	if err != nil || prev == nil {
@@ -93,35 +94,40 @@ func (s *Service) Apply(ctx context.Context, issue linear.Issue, actor string) (
 		at = *cur.LinearUpdatedAt
 	}
 	events := diff(*prev, cur, actor, at)
+	if err := s.applyToFeedback(ctx, *prev, cur); err != nil {
+		return 0, err
+	}
 	if err := s.repo.UpsertIssue(ctx, &cur); err != nil {
 		return 0, err
 	}
-	if err := s.repo.AddEvents(ctx, events); err != nil {
-		return 0, err
-	}
-	// Items are found by the key Ogen has, which is the one Harbor stored:
-	// when the issue moved team, the new key is written below.
-	items, err := s.itemsForKey(ctx, prev.Identifier)
+	return len(events), s.repo.AddEvents(ctx, events)
+}
+
+// applyToFeedback brings the issue's linked items in Ogen to its new state.
+func (s *Service) applyToFeedback(ctx context.Context, prev, cur harbor.LinearIssue) error {
+	// After a team move Ogen may hold either key: the old one, or the new one
+	// if an earlier attempt got that far.
+	items, err := s.itemsForKeys(ctx, prev.Identifier, cur.Identifier)
 	if err != nil || len(items) == 0 {
-		return len(events), err
+		return err
 	}
 	// Ogen's snapshot only changes with these fields; writing it otherwise
 	// would bump every item's updated time on each reconcile.
-	if snapshot(*prev) != snapshot(cur) {
+	if snapshot(prev) != snapshot(cur) {
 		if _, err := s.fb.SetIssueLinks(ctx, ids(items), []ogenfeedback.IssueLink{snapshot(cur)}, ogenfeedback.LinksAdd, linearActor); err != nil {
-			return len(events), err
+			return err
 		}
 	}
 	if cur.StateType == linear.StateCanceled && cur.DuplicateOfID != "" {
-		return len(events), s.followDuplicate(ctx, cur, items)
+		return s.followDuplicate(ctx, cur, items)
 	}
 	if prev.Identifier != cur.Identifier {
 		// The card's link carries the key, so the moved issue gets a fresh one.
 		if err := s.syncAttachment(ctx, cur); err != nil {
-			return len(events), err
+			return err
 		}
 	}
-	return len(events), s.move(ctx, items, cur)
+	return s.move(ctx, items, cur)
 }
 
 // move applies the mapping to the items after their issue changed. For each
@@ -187,10 +193,13 @@ func (s *Service) followDuplicate(ctx context.Context, dup harbor.LinearIssue, i
 	if err := s.repo.UpsertIssue(ctx, &canonical); err != nil {
 		return err
 	}
-	if _, err := s.fb.SetIssueLinks(ctx, ids(items), []ogenfeedback.IssueLink{{IssueID: dup.IssueID}}, ogenfeedback.LinksRemove, linearActor); err != nil {
+	// The canonical link goes on before the old one comes off, so a failure
+	// between the two leaves the items linked to both, never to neither; the
+	// retry finds them by the duplicate's key and finishes the move.
+	if _, err := s.fb.SetIssueLinks(ctx, ids(items), []ogenfeedback.IssueLink{snapshot(canonical)}, ogenfeedback.LinksAdd, linearActor); err != nil {
 		return err
 	}
-	if _, err := s.fb.SetIssueLinks(ctx, ids(items), []ogenfeedback.IssueLink{snapshot(canonical)}, ogenfeedback.LinksAdd, linearActor); err != nil {
+	if _, err := s.fb.SetIssueLinks(ctx, ids(items), []ogenfeedback.IssueLink{{IssueID: dup.IssueID}}, ogenfeedback.LinksRemove, linearActor); err != nil {
 		return err
 	}
 	if err := s.syncAttachment(ctx, canonical); err != nil {

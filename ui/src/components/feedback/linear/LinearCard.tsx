@@ -13,10 +13,18 @@ import * as lin from "./api";
 import { StatePill } from "./StatePill";
 import type { CardLink, LinearCardData, Suggestion } from "./types";
 
-// summariesFor reads the issue's linked items by id, for the status dialogs.
+// summariesFor reads the issue's linked items by id, for the status dialogs,
+// following pages until it has found them all.
 export async function summariesFor(issueKey: string, ids: string[]): Promise<FeedbackSummary[]> {
-  const r = await listFeedback({ ...EMPTY_FILTER, issueKey }, { statuses: [], sort: "received_asc", pageSize: 100 });
-  return (r.items ?? []).filter((i) => ids.includes(i.id));
+  const wanted = new Set(ids);
+  const out: FeedbackSummary[] = [];
+  let pageToken = "";
+  do {
+    const r = await listFeedback({ ...EMPTY_FILTER, issueKey }, { statuses: [], sort: "received_asc", pageSize: 100, pageToken });
+    for (const i of r.items ?? []) if (wanted.has(i.id)) out.push(i);
+    pageToken = r.nextPageToken ?? "";
+  } while (pageToken && out.length < wanted.size);
+  return out;
 }
 
 export type Decide = (issueKey: string, ids: string[], status: Exclude<FeedbackStatus, "new">) => void;
@@ -83,21 +91,6 @@ function LinkView({
     }
   };
 
-  // Undo a duplicate move: back to the issue Linear marked a duplicate.
-  const undoDuplicate = async (from: string) => {
-    setBusy(true);
-    try {
-      await lin.link([feedbackId], from);
-      await lin.unlink([feedbackId], i.issueId);
-      toast("Moved back.");
-      onChanged();
-    } catch (e) {
-      toast(lin.linearError(e, "Couldn’t undo."), { tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-3 px-5 py-4">
       <div className="flex items-start gap-2">
@@ -119,10 +112,8 @@ function LinkView({
 
       {link.movedFrom.map((d) => (
         <div key={d.issueId} className="rounded-[3px] border border-border bg-secondary px-3 py-2 text-xs">
-          Linear marked <b>{d.identifier}</b> a duplicate of {i.identifier}. Harbor moved the items here and tracks {i.identifier} now.{" "}
-          <button type="button" className="cursor-pointer font-semibold underline" disabled={busy} onClick={() => void undoDuplicate(d.issueId)}>
-            Undo
-          </button>
+          Linear marked <b>{d.identifier}</b> a duplicate of {i.identifier}. Harbor moved the items here and tracks {i.identifier}{" "}
+          now. To undo it, unmark the duplicate in Linear.
         </div>
       ))}
 
@@ -223,7 +214,9 @@ export function LinearCard({
           </button>
         </div>
       )}
-      {error && !data ? (
+      {data && data.available === false ? (
+        <p className="px-5 py-4 text-sm text-tertiary-foreground">{data.error || "Ogen is unreachable."}</p>
+      ) : error && !data ? (
         <p className="px-5 py-4 text-sm text-tertiary-foreground">{lin.linearError(new Error(error), error)}</p>
       ) : !data ? (
         <p className="px-5 py-4 text-sm text-tertiary-foreground">Loading…</p>

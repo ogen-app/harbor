@@ -145,8 +145,54 @@ func TestGraphQLErrorsCarryLinearsMessage(t *testing.T) {
 	if !errors.As(err, &le) || le.Message != "Team not found" {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestIssueNotFoundOnlyWhenLinearSaysSo(t *testing.T) {
+	msg := "Entity not found: Issue"
+	f := &fakeLinear{respond: func(w http.ResponseWriter, _ *http.Request, _ int32) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": msg}}, "data": map[string]any{"issue": nil}})
+	}}
+	c := newFake(t, f)
 	if _, err := c.Issue(t.Context(), "CON-404"); !errors.Is(err, ErrIssueNotFound) {
-		t.Errorf("Issue error = %v, want ErrIssueNotFound", err)
+		t.Errorf("missing issue: %v", err)
+	}
+	msg = "Forbidden: the app can't read this team"
+	_, err := c.Issue(t.Context(), "CON-1")
+	var le *Error
+	if errors.Is(err, ErrIssueNotFound) || !errors.As(err, &le) {
+		t.Errorf("access error read as %v; it must not look like a deletion", err)
+	}
+}
+
+func TestRetriedCreateFindsTheIssueItMade(t *testing.T) {
+	made := map[string]bool{}
+	f := &fakeLinear{respond: func(w http.ResponseWriter, r *http.Request, call int32) {
+		var body struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case strings.Contains(body.Query, "issueCreate"):
+			id := body.Variables["input"].(map[string]any)["id"].(string)
+			if made[id] {
+				_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": "duplicate key"}}})
+				return
+			}
+			made[id] = true
+			// The issue is made, but the answer is lost.
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			data(w, map[string]any{"issue": map[string]any{"id": body.Variables["id"], "identifier": "CON-5", "state": map[string]string{"type": "backlog"}}})
+		}
+	}}
+	c := newFake(t, f)
+	issue, err := c.CreateIssue(t.Context(), CreateIssueInput{ID: "fixed-id", Title: "x", TeamID: "t1"})
+	if err != nil || issue.ID != "fixed-id" || issue.Identifier != "CON-5" {
+		t.Fatalf("issue = %+v, %v", issue, err)
+	}
+	if len(made) != 1 {
+		t.Errorf("issues made = %d, want 1", len(made))
 	}
 }
 

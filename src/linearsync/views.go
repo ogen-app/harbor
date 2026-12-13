@@ -250,6 +250,9 @@ type CardLink struct {
 type Card struct {
 	Status Status     `json:"status"`
 	Links  []CardLink `json:"links"`
+	// Available is false when Ogen can't be reached; Links is then empty.
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Card reads the item's linked issues with their history, counts and the
@@ -263,7 +266,7 @@ func (s *Service) Card(ctx context.Context, feedbackID string) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	out := Card{Status: status, Links: []CardLink{}}
+	out := Card{Status: status, Links: []CardLink{}, Available: true}
 	for _, l := range detail.Feedback.Summary.IssueLinks {
 		link := CardLink{History: []harbor.LinearIssueEvent{}, MovedFrom: []harbor.LinearIssue{}}
 		row, err := s.repo.Issue(ctx, l.IssueID)

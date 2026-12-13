@@ -2,6 +2,7 @@ package linearsync
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sort"
@@ -99,6 +100,20 @@ func (f *fakeAPI) UpsertAttachment(_ context.Context, a linear.Attachment) error
 
 func (f *fakeAPI) DropToken() { f.drops++ }
 
+// failingAttachments fails the next fail attachment writes.
+type failingAttachments struct {
+	*fakeAPI
+	fail int
+}
+
+func (f *failingAttachments) UpsertAttachment(ctx context.Context, a linear.Attachment) error {
+	if f.fail > 0 {
+		f.fail--
+		return errors.New("linear down")
+	}
+	return f.fakeAPI.UpsertAttachment(ctx, a)
+}
+
 // ── Ogen ─────────────────────────────────────────────────────────────────────
 
 type statusCall struct {
@@ -118,6 +133,12 @@ type fakeOgen struct {
 	details   map[string]ogenfeedback.Feedback
 	statuses  []statusCall
 	linkCalls int
+	// failLinks fails the next SetIssueLinks calls whose mode matches
+	// (any mode when failMode is "").
+	failLinks int
+	failMode  ogenfeedback.LinkMode
+	// endless makes List always say there's another page.
+	endless bool
 }
 
 func newFakeOgen(items ...ogenfeedback.Summary) *fakeOgen {
@@ -155,6 +176,9 @@ func (f *fakeOgen) List(_ context.Context, flt ogenfeedback.Filter, _ string, _ 
 		}
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].ID < out[b].ID })
+	if f.endless {
+		return ogenfeedback.ListResult{Items: out, NextPageToken: "more"}, nil
+	}
 	return ogenfeedback.ListResult{Items: out}, nil
 }
 
@@ -191,6 +215,10 @@ func (f *fakeOgen) SetStatus(_ context.Context, ids []string, status, _, _ strin
 func (f *fakeOgen) SetIssueLinks(_ context.Context, ids []string, links []ogenfeedback.IssueLink, mode ogenfeedback.LinkMode, _ ogenfeedback.Actor) (ogenfeedback.BulkResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failLinks > 0 && (f.failMode == "" || f.failMode == mode) {
+		f.failLinks--
+		return ogenfeedback.BulkResult{}, ogenfeedback.ErrUnavailable
+	}
 	f.linkCalls++
 	for _, id := range ids {
 		it := f.items[id]
@@ -327,7 +355,8 @@ func (r *memRepo) DueForReconcile(_ context.Context, since time.Time) ([]string,
 	defer r.mu.Unlock()
 	var out []string
 	for id, i := range r.issues {
-		if i.DeletedAt == nil && (i.StateType != linear.StateCompleted && i.StateType != linear.StateCanceled || i.SyncedAt.After(since)) {
+		recent := i.LinearUpdatedAt != nil && !i.LinearUpdatedAt.Before(since)
+		if i.DeletedAt == nil && (i.StateType != linear.StateCompleted && i.StateType != linear.StateCanceled || recent) {
 			out = append(out, id)
 		}
 	}

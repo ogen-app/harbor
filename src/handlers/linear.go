@@ -315,7 +315,15 @@ func (h *LinearHandler) Issues(c *fiber.Ctx) error {
 func (h *LinearHandler) Card(c *fiber.Ctx) error {
 	card, err := h.svc.Card(c.Context(), c.Params("feedbackId"))
 	if err != nil {
-		return mapLinearError(c, err)
+		if !isFeedbackUnavailable(err) {
+			return mapLinearError(c, err)
+		}
+		// Ogen is unreachable: still say how Linear is doing.
+		st, stErr := h.svc.Status(c.Context())
+		if stErr != nil {
+			return mapLinearError(c, stErr)
+		}
+		return c.JSON(linearsync.Card{Status: st, Links: []linearsync.CardLink{}, Error: unavailableMessage})
 	}
 	return c.JSON(card)
 }
