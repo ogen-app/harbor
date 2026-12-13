@@ -82,6 +82,7 @@ export function FeedbackRows({
             key={it.id}
             data-row-index={i}
             role="row"
+            tabIndex={-1}
             aria-selected={on}
             onClick={() => onOpen(it)}
             className={cn(
@@ -92,9 +93,12 @@ export function FeedbackRows({
             )}
           >
             {selectable && (
-              <span onClick={(e) => e.stopPropagation()} className="flex">
-                <Checkbox checked={on} onCheckedChange={() => onToggle?.(it.id)} aria-label={`Select ${it.displayId}`} />
-              </span>
+              <Checkbox
+                checked={on}
+                onClick={(e) => e.stopPropagation()}
+                onCheckedChange={() => onToggle?.(it.id)}
+                aria-label={`Select ${it.displayId}`}
+              />
             )}
             <span className="truncate font-mono text-xs text-tertiary-foreground">{it.displayId}</span>
             <TypeLabel type={it.type} />

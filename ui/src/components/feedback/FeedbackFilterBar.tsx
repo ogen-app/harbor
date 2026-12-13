@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import { SmartFilterBar, type SmartFilterField, type SmartFilterToken } from "@/components/ui/smart-filter-bar";
 import { useAudienceCatalog } from "@/components/announcements/AudiencePicker";
+import { useToast } from "@/components/ui/toast";
 import { EMPTY_FILTER } from "./api";
-import { SOURCE_LABEL, TYPE_LABEL } from "./labels";
+import { SOURCE_LABEL, TYPE_LABEL, normalizeDate } from "./labels";
 import { adminName, useAdmins, useTenants } from "./useLookups";
 import type { FeedbackFilter, FeedbackSource, FeedbackType } from "./types";
 
@@ -91,7 +92,7 @@ export function tokensToFilter(tokens: FilterToken[]): FeedbackFilter {
         f.tags.push(v.toLowerCase());
         break;
       case "since":
-        if (/^\d{4}-\d{2}-\d{2}/.test(v)) f.since = v.slice(0, 10);
+        f.since = normalizeDate(v);
         break;
     }
   }
@@ -135,6 +136,24 @@ export function FeedbackFilterBar({
   const { tiers, groups } = useAudienceCatalog();
   const admins = useAdmins();
   const tenants = useTenants();
+  const toast = useToast();
+
+  const change = (next: FilterToken[]) => {
+    const out: FilterToken[] = [];
+    for (const t of next) {
+      if (t.field !== "since") {
+        out.push(t);
+        continue;
+      }
+      const day = normalizeDate(t.value);
+      if (!day) {
+        toast("Received since takes a date like 2026-12-01.", { tone: "error" });
+        return;
+      }
+      out.push({ ...t, value: day });
+    }
+    onTokensChange(out);
+  };
 
   const fields = useMemo(() => {
     const tierName = new Map(tiers.map((t) => [t.id, t.name]));
@@ -171,7 +190,7 @@ export function FeedbackFilterBar({
     <SmartFilterBar
       fields={fields}
       tokens={tokens}
-      onTokensChange={onTokensChange}
+      onTokensChange={change}
       inputRef={inputRef}
       emptyPlaceholder="Filter by type, workspace, tier, assignee, rating, tag… or search text, a user or FB id"
     />
