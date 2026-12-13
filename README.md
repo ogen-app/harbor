@@ -280,6 +280,10 @@ default lives in `src/config/config.go`.
 | `ANALYTICS_DSN` | Ogen analytics / TimescaleDB (read, never migrated). Empty disables; connect failure is non-fatal. |
 | `OGEN_GRPC_ADDR` / `OGEN_GRPC_TOKEN` | Ogen's internal gRPC admin services (e.g. `localhost:9091`); the token must match Ogen's `GRPC_AUTH_TOKEN`. Empty address disables the gRPC-backed features. |
 | `OGEN_APP_BASE_URL` | Ogen's public app origin (e.g. `https://app.getogen.com`); the Billing page builds the free-month share link from it, and a feedback item links the reported post under it. Empty hides the links. |
+| `HARBOR_PUBLIC_URL` | Harbor's own public origin (e.g. `https://harbor.getogen.com`); the link-back card on a Linear issue points at the inbox under it. Empty skips the card. |
+| `LINEAR_CLIENT_ID` / `LINEAR_CLIENT_SECRET` | The Ogen Harbor OAuth app in Linear; Harbor mints a `client_credentials` app token from them. Empty leaves Linear disconnected (reads say so, writes return 409). |
+| `LINEAR_WEBHOOK_SECRET` | Verifies `Linear-Signature` on `POST /api/webhooks/linear`. Empty rejects every delivery (503). |
+| `LINEAR_JOBS` | Runs the 6-hourly `linear.reconcile` job (default `true`). |
 | `SENTRY_ORG_URL` | The Sentry organisation the Ogen apps report to (e.g. `https://ogen.sentry.io`); a feedback item links its trace and session replay under it. Empty shows the ids without links. |
 | `DEBUG` / `LOG_LEVEL` / `LOG_FORMAT` | Verbose bun query logging + structured-log level (`debug…error`) and format (`json`/`text`). |
 | `DB_MAX_OPEN_CONNS` / `DB_MAX_IDLE_CONNS` | Connection-pool sizing. |

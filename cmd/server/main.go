@@ -23,7 +23,9 @@ import (
 	"github.com/ogen-app/harbor/src/database"
 	"github.com/ogen-app/harbor/src/finance"
 	"github.com/ogen-app/harbor/src/handlers"
+	"github.com/ogen-app/harbor/src/integration/linear"
 	"github.com/ogen-app/harbor/src/jobs"
+	"github.com/ogen-app/harbor/src/linearsync"
 	"github.com/ogen-app/harbor/src/logging"
 	"github.com/ogen-app/harbor/src/repository/analytics"
 	financerepo "github.com/ogen-app/harbor/src/repository/finance"
@@ -271,6 +273,15 @@ func main() {
 		slog.Info("ogen vendor cost client configured", logging.AttrComponent, "boot", "addr", cfg.OgenGRPCAddr)
 	}
 
+	// The Linear integration of the feedback inbox: issues created and linked
+	// from Harbor, followed by webhook and a reconcile job. Without
+	// credentials the client is nil and Linear reports itself disconnected.
+	linearClient := linear.New(linear.Config{ClientID: cfg.LinearClientID, ClientSecret: cfg.LinearClientSecret})
+	if linearClient != nil {
+		slog.Info("linear client configured", logging.AttrComponent, "boot")
+	}
+	linearSvc := linearsync.New(linearClient, feedbackClient, harbor.NewLinearRepository(db), cfg.HarborPublicURL)
+
 	// The Lifecycle tab on /tenants: tenants placed by stage from the
 	// Ogen and analytics DBs, with daily snapshots in Harbor's own database.
 	lifecycleSvc := lifecycle.NewService(
@@ -300,6 +311,10 @@ func main() {
 		// ticks the same day overwrite it with fresher data.
 		bgJobs = append(bgJobs, jobs.Job{Name: "lifecycle.snapshot", Interval: time.Hour, Run: lifecycleSvc.Snapshot})
 	}
+	if cfg.LinearJobs {
+		// Catches what a missed webhook left behind; the first run is at boot.
+		bgJobs = append(bgJobs, jobs.Job{Name: "linear.reconcile", Interval: 6 * time.Hour, Run: linearSvc.Reconcile})
+	}
 	if len(bgJobs) > 0 {
 		jobs.NewRunner(db, bgJobs...).Start(context.Background())
 		slog.Info("background jobs started", logging.AttrComponent, "boot", "jobs", len(bgJobs))
@@ -310,7 +325,7 @@ func main() {
 		fatal("load embedded ui", err)
 	}
 
-	app, err := server.New(context.Background(), db, ogenDB, analyticsDB, secretsClient, tenantsAdminClient, platformsAdminClient, plansAdminClient, emailClient, announcementsClient, modelConfigClient, billingClient, invitesClient, feedbackClient, financeSvc, lifecycleSvc, cfg, uiFS)
+	app, err := server.New(context.Background(), db, ogenDB, analyticsDB, secretsClient, tenantsAdminClient, platformsAdminClient, plansAdminClient, emailClient, announcementsClient, modelConfigClient, billingClient, invitesClient, feedbackClient, linearSvc, financeSvc, lifecycleSvc, cfg, uiFS)
 	if err != nil {
 		fatal("init server", err)
 	}

@@ -27,8 +27,15 @@ import { rememberNav } from "./nav";
 import { ShortcutsDialog, useTriageKeys } from "./useTriageKeys";
 import { useStatusFlow } from "./useStatusFlow";
 import type { FeedbackFilter, FeedbackSort, FeedbackStatus, FeedbackSummary } from "./types";
+import * as lin from "./linear/api";
+import { CreateIssueDrawer } from "./linear/CreateIssueDrawer";
+import { LinearIssuesTab } from "./linear/LinearIssuesTab";
+import { summariesFor } from "./linear/LinearCard";
+import { LinkIssueDrawer } from "./linear/LinkIssueDrawer";
+import type { LinearStatus } from "./linear/types";
+import { usePolled } from "./linear/usePolled";
 
-type TabKey = "inbox" | "in_review" | "backlog" | "in_development" | "done" | "rejected" | "all";
+type TabKey = "inbox" | "in_review" | "backlog" | "in_development" | "done" | "rejected" | "all" | "linear";
 
 const TABS: { key: TabKey; label: string; statuses: FeedbackStatus[]; sort: FeedbackSort }[] = [
   { key: "inbox", label: "Inbox", statuses: ["new"], sort: "received_asc" },
@@ -38,6 +45,8 @@ const TABS: { key: TabKey; label: string; statuses: FeedbackStatus[]; sort: Feed
   { key: "done", label: "Done", statuses: ["done"], sort: "updated_desc" },
   { key: "rejected", label: "Rejected", statuses: ["rejected"], sort: "updated_desc" },
   { key: "all", label: "All", statuses: [], sort: "received_desc" },
+  // The Linear issues tab shows issues, not feedback; statuses don't apply.
+  { key: "linear", label: "Linear issues", statuses: [], sort: "received_desc" },
 ];
 
 const SORTS: { key: FeedbackSort; label: string }[] = [
@@ -147,27 +156,30 @@ export function FeedbackInbox() {
     if (!ready) return;
     const controller = new AbortController();
     moreRequest.current?.abort();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setList((l) => ({ ...l, loading: l.items.length === 0 }));
-    listFeedback(filter, { statuses: tabDef.statuses, sort, pageSize: PAGE }, controller.signal)
-      .then((r) =>
-        setList({
-          loading: false,
-          available: r.available,
-          error: r.available ? null : (r.error ?? null),
-          items: r.items ?? [],
-          nextPageToken: r.nextPageToken ?? "",
-        }),
-      )
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return;
-        setList((l) => ({ ...l, loading: false, error: errorMessage(e, "Failed to load feedback.") }));
-      });
+    // The Linear issues tab lists issues, not feedback.
+    if (tab !== "linear") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setList((l) => ({ ...l, loading: l.items.length === 0 }));
+      listFeedback(filter, { statuses: tabDef.statuses, sort, pageSize: PAGE }, controller.signal)
+        .then((r) =>
+          setList({
+            loading: false,
+            available: r.available,
+            error: r.available ? null : (r.error ?? null),
+            items: r.items ?? [],
+            nextPageToken: r.nextPageToken ?? "",
+          }),
+        )
+        .catch((e: unknown) => {
+          if (controller.signal.aborted) return;
+          setList((l) => ({ ...l, loading: false, error: errorMessage(e, "Failed to load feedback.") }));
+        });
+    }
     countFeedback(filter, controller.signal)
       .then((r) => setCounts(r.available ? { counts: r.counts ?? {}, total: r.total ?? 0 } : null))
       .catch(() => {});
     return () => controller.abort();
-  }, [ready, filter, tabDef, sort, version]);
+  }, [ready, tab, filter, tabDef, sort, version]);
 
   // A new view starts with nothing selected.
   useEffect(() => {
@@ -195,6 +207,17 @@ export function FeedbackInbox() {
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const flow = useStatusFlow(reload);
+  const linearStatus = usePolled<LinearStatus>((signal) => lin.getStatus(signal), []);
+  const [linearDrawer, setLinearDrawer] = useState<{ kind: "create" | "link"; items: FeedbackSummary[] } | null>(null);
+  const linearOn = !!linearStatus.value?.connected;
+  // decide opens the status flow for a Linear issue's items.
+  const decide = useCallback(
+    async (issueKey: string, ids: string[], status: Exclude<FeedbackStatus, "new">) => {
+      const rows = await summariesFor(issueKey, ids).catch(() => []);
+      if (rows.length > 0) void flow.request(rows, status);
+    },
+    [flow],
+  );
 
   const items = list.items;
   const open = useCallback(
@@ -321,13 +344,15 @@ export function FeedbackInbox() {
       m: () => void flow.request(targets(), "duplicate"),
       r: () => items[activeIndex] && open(items[activeIndex], "reply"),
       n: () => items[activeIndex] && open(items[activeIndex], "note"),
+      c: () => linearOn && targets().length > 0 && setLinearDrawer({ kind: "create", items: targets() }),
+      l: () => linearOn && targets().length > 0 && setLinearDrawer({ kind: "link", items: targets() }),
       "?": () => setShortcutsOpen(true),
     },
     ready,
   );
 
   const tabCount = (t: (typeof TABS)[number]) =>
-    !counts ? null : t.key === "all" ? counts.total : (counts.counts[t.statuses[0]] ?? 0);
+    !counts || t.key === "linear" ? null : t.key === "all" ? counts.total : (counts.counts[t.statuses[0]] ?? 0);
   const total = tabCount(tabDef);
   const allState: boolean | "indeterminate" =
     selected.size === 0 ? false : selected.size === Math.min(items.length, MAX_SELECTED) ? true : "indeterminate";
@@ -359,7 +384,7 @@ export function FeedbackInbox() {
 
       <div className="space-y-6 p-6">
         <div role="tablist" className="flex gap-6 overflow-x-auto border-b border-border">
-          {TABS.map((t) => {
+          {TABS.filter((t) => t.key !== "linear" || linearStatus.value?.configured).map((t) => {
             const n = tabCount(t);
             return (
               <button
@@ -394,134 +419,161 @@ export function FeedbackInbox() {
           })}
         </div>
 
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-            <h2 className="text-sm font-medium text-foreground">
-              {tabDef.label}
-              <span className="font-normal text-tertiary-foreground">
-                {" "}
-                · {tab === "inbox" ? "New items" : tab === "all" ? "Every status" : "Items"} · {sortLabel}
-              </span>
-            </h2>
-            <div className="flex items-center gap-3">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <MenuButton>Sort</MenuButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-48">
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSortOverride(v as FeedbackSort)}>
-                    {SORTS.map((s) => (
-                      <DropdownMenuRadioItem key={s.key} value={s.key}>
-                        {s.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+        {tab === "linear" ? (
+          <LinearIssuesTab status={linearStatus.value} decide={(k, ids, st) => void decide(k, ids, st)} version={version} />
+        ) : (
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
+              <h2 className="text-sm font-medium text-foreground">
+                {tabDef.label}
+                <span className="font-normal text-tertiary-foreground">
+                  {" "}
+                  · {tab === "inbox" ? "New items" : tab === "all" ? "Every status" : "Items"} · {sortLabel}
+                </span>
+              </h2>
+              <div className="flex items-center gap-3">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <MenuButton>Sort</MenuButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-48">
+                    <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSortOverride(v as FeedbackSort)}>
+                      {SORTS.map((s) => (
+                        <DropdownMenuRadioItem key={s.key} value={s.key}>
+                          {s.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
-          </div>
 
-          <div className="border-b border-border px-6 py-3">
-            <FeedbackFilterBar tokens={tokens} onTokensChange={setTokens} inputRef={filterRef} />
-          </div>
+            <div className="border-b border-border px-6 py-3">
+              <FeedbackFilterBar tokens={tokens} onTokensChange={setTokens} inputRef={filterRef} />
+            </div>
 
-          {list.loading ? (
-            <SkeletonRows />
-          ) : !list.available ? (
-            <Unavailable error={list.error ?? undefined} />
-          ) : list.error ? (
-            <p className="p-6 text-sm text-destructive">{list.error}</p>
-          ) : items.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 p-12 text-center">
-              <TrayIcon className="size-8 text-quaternary" />
-              <p className="text-sm text-tertiary-foreground">
-                {tab === "inbox" && !filtered ? "Nothing new. Nice." : "No feedback matches."}
-              </p>
-              {tab !== "all" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setTab("all");
-                    setSortOverride("");
-                  }}
-                >
-                  Show all feedback
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div ref={containerRef} role="table" aria-label="Feedback" className="divide-y divide-border">
-              {selected.size > 0 ? (
-                <div className={cn(FEEDBACK_GRID, "bg-secondary/60 px-6 py-2")}>
-                  <span className="col-span-full flex flex-wrap items-center gap-2">
-                    <span className="mr-2 text-sm font-semibold">{selected.size} selected</span>
-                    <StatusMenu
-                      open={statusOpen}
-                      onOpenChange={setStatusOpen}
-                      onPick={(s) => void flow.request(selectedRows, s)}
-                      trigger={<MenuButton shortcut="S">Set status</MenuButton>}
-                    />
-                    <AssignMenu
-                      open={assignOpen}
-                      onOpenChange={setAssignOpen}
-                      onPick={(email) => void doAssign(selectedRows, email)}
-                      trigger={<MenuButton shortcut="A">Assign</MenuButton>}
-                    />
-                    <TagPopover
-                      open={tagOpen}
-                      onOpenChange={setTagOpen}
-                      suggestions={allTags}
-                      onAdd={(t) => void doTag(selectedRows, t)}
-                      trigger={
-                        <Button variant="outline" size="sm">
-                          <TagIcon className="size-3.5" />
-                          Tag
-                          <Kbd>T</Kbd>
-                        </Button>
-                      }
-                    />
-                    <Button variant="outline" size="sm" onClick={() => void flow.request(selectedRows, "duplicate")}>
-                      <ArrowsMergeIcon className="size-3.5" />
-                      Merge
-                      <Kbd>M</Kbd>
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                      <XIcon className="size-3.5" />
-                      Clear
-                    </Button>
-                  </span>
-                </div>
-              ) : (
-                <FeedbackHeaderRow selectable allState={allState} onToggleAll={selectAll} />
-              )}
-              <FeedbackRows
-                items={items}
-                selectable
-                selected={selected}
-                onToggle={toggle}
-                activeIndex={activeIndex}
-                onOpen={(it) => open(it)}
-              />
-            </div>
-          )}
+            {list.loading ? (
+              <SkeletonRows />
+            ) : !list.available ? (
+              <Unavailable error={list.error ?? undefined} />
+            ) : list.error ? (
+              <p className="p-6 text-sm text-destructive">{list.error}</p>
+            ) : items.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 p-12 text-center">
+                <TrayIcon className="size-8 text-quaternary" />
+                <p className="text-sm text-tertiary-foreground">
+                  {tab === "inbox" && !filtered ? "Nothing new. Nice." : "No feedback matches."}
+                </p>
+                {tab !== "all" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setTab("all");
+                      setSortOverride("");
+                    }}
+                  >
+                    Show all feedback
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div ref={containerRef} role="table" aria-label="Feedback" className="divide-y divide-border">
+                {selected.size > 0 ? (
+                  <div className={cn(FEEDBACK_GRID, "bg-secondary/60 px-6 py-2")}>
+                    <span className="col-span-full flex flex-wrap items-center gap-2">
+                      <span className="mr-2 text-sm font-semibold">{selected.size} selected</span>
+                      <StatusMenu
+                        open={statusOpen}
+                        onOpenChange={setStatusOpen}
+                        onPick={(s) => void flow.request(selectedRows, s)}
+                        trigger={<MenuButton shortcut="S">Set status</MenuButton>}
+                      />
+                      <AssignMenu
+                        open={assignOpen}
+                        onOpenChange={setAssignOpen}
+                        onPick={(email) => void doAssign(selectedRows, email)}
+                        trigger={<MenuButton shortcut="A">Assign</MenuButton>}
+                      />
+                      <TagPopover
+                        open={tagOpen}
+                        onOpenChange={setTagOpen}
+                        suggestions={allTags}
+                        onAdd={(t) => void doTag(selectedRows, t)}
+                        trigger={
+                          <Button variant="outline" size="sm">
+                            <TagIcon className="size-3.5" />
+                            Tag
+                            <Kbd>T</Kbd>
+                          </Button>
+                        }
+                      />
+                      {linearOn && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <MenuButton>Link to Linear issue</MenuButton>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" className="min-w-52">
+                            <DropdownMenuRadioGroup value="">
+                              <DropdownMenuRadioItem value="create" onSelect={() => setLinearDrawer({ kind: "create", items: selectedRows })}>
+                                Create new… <Kbd>C</Kbd>
+                              </DropdownMenuRadioItem>
+                              <DropdownMenuRadioItem value="link" onSelect={() => setLinearDrawer({ kind: "link", items: selectedRows })}>
+                                Link existing… <Kbd>L</Kbd>
+                              </DropdownMenuRadioItem>
+                            </DropdownMenuRadioGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                      <Button variant="outline" size="sm" onClick={() => void flow.request(selectedRows, "duplicate")}>
+                        <ArrowsMergeIcon className="size-3.5" />
+                        Merge
+                        <Kbd>M</Kbd>
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                        <XIcon className="size-3.5" />
+                        Clear
+                      </Button>
+                    </span>
+                  </div>
+                ) : (
+                  <FeedbackHeaderRow selectable allState={allState} onToggleAll={selectAll} />
+                )}
+                <FeedbackRows
+                  items={items}
+                  selectable
+                  selected={selected}
+                  onToggle={toggle}
+                  activeIndex={activeIndex}
+                  onOpen={(it) => open(it)}
+                />
+              </div>
+            )}
 
-          {list.available && !list.loading && items.length > 0 && (
-            <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3 text-xs text-tertiary-foreground">
-              <span>
-                {items.length.toLocaleString()} of {(total ?? items.length).toLocaleString()} · J/K to move, X to select, Enter to open, ? for all keys
-              </span>
-              {list.nextPageToken && (
-                <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
-                  {loadingMore ? "Loading…" : "Load more"}
-                </Button>
-              )}
-            </div>
-          )}
-        </Card>
+            {list.available && !list.loading && items.length > 0 && (
+              <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-3 text-xs text-tertiary-foreground">
+                <span>
+                  {items.length.toLocaleString()} of {(total ?? items.length).toLocaleString()} · J/K to move, X to select, Enter to open, ? for all keys
+                </span>
+                {list.nextPageToken && (
+                  <Button variant="outline" size="sm" onClick={loadMore} disabled={loadingMore}>
+                    {loadingMore ? "Loading…" : "Load more"}
+                  </Button>
+                )}
+              </div>
+            )}
+          </Card>
+        )}
       </div>
 
       {flow.node}
+      <CreateIssueDrawer
+        items={linearDrawer?.kind === "create" ? linearDrawer.items : null}
+        onClose={() => setLinearDrawer(null)}
+        onCreated={reload}
+      />
+      <LinkIssueDrawer items={linearDrawer?.kind === "link" ? linearDrawer.items : null} onClose={() => setLinearDrawer(null)} onLinked={reload} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <SettingsDrawer open={settingsOpen} onOpenChange={setSettingsOpen} />
     </main>
