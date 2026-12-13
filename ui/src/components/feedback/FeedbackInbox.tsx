@@ -48,6 +48,9 @@ const SORTS: { key: FeedbackSort; label: string }[] = [
 
 const PAGE = 50;
 
+// Ogen takes at most this many ids in one write.
+const MAX_SELECTED = 100;
+
 // parseURL reads the tab, sort and filter the inbox keeps in its URL.
 function parseURL(search: string): { tab: TabKey; sort: FeedbackSort | ""; filter: FeedbackFilter } {
   const qs = new URLSearchParams(search);
@@ -71,6 +74,7 @@ function parseURL(search: string): { tab: TabKey; sort: FeedbackSort | ""; filte
       ratingMin: qs.get("ratingMin") ?? "",
       tags: qs.getAll("tag"),
       q: qs.get("q") ?? "",
+      since: (qs.get("from") ?? "").slice(0, 10),
     },
   };
 }
@@ -116,6 +120,9 @@ export function FeedbackInbox() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [version, setVersion] = useState(0);
   const filterRef = useRef<HTMLInputElement>(null);
+  // The pending Load more, cancelled when the view changes so its rows never
+  // land in another view.
+  const moreRequest = useRef<AbortController | null>(null);
 
   const tabDef = TABS.find((t) => t.key === tab) ?? TABS[0];
   const sort = sortOverride || tabDef.sort;
@@ -139,6 +146,7 @@ export function FeedbackInbox() {
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
+    moreRequest.current?.abort();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setList((l) => ({ ...l, loading: l.items.length === 0 }));
     listFeedback(filter, { statuses: tabDef.statuses, sort, pageSize: PAGE }, controller.signal)
@@ -166,6 +174,16 @@ export function FeedbackInbox() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected(new Set());
   }, [tab, filter, sort]);
+
+  // After a refetch, rows that no longer match leave the selection too.
+  useEffect(() => {
+    const ids = new Set(list.items.map((i) => i.id));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelected((s) => {
+      const kept = [...s].filter((id) => ids.has(id));
+      return kept.length === s.size ? s : new Set(kept);
+    });
+  }, [list.items]);
 
   // Another admin may have triaged meanwhile: refetch when the tab regains
   // focus.
@@ -207,25 +225,49 @@ export function FeedbackInbox() {
     window.setTimeout(then, 0);
   };
 
-  const toggle = useCallback((id: string) => {
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  }, []);
+  const toggle = useCallback(
+    (id: string) => {
+      if (!selected.has(id) && selected.size >= MAX_SELECTED) {
+        toast(`Select at most ${MAX_SELECTED} at a time; Ogen takes up to ${MAX_SELECTED} in one go.`, { tone: "error" });
+        return;
+      }
+      setSelected((s) => {
+        const n = new Set(s);
+        if (n.has(id)) n.delete(id);
+        else n.add(id);
+        return n;
+      });
+    },
+    [selected, toast],
+  );
+
+  // selectAll takes the loaded rows, at most MAX_SELECTED of them.
+  const selectAll = () => {
+    setSelected(new Set(items.slice(0, MAX_SELECTED).map((i) => i.id)));
+    if (items.length > MAX_SELECTED) toast(`Selected the first ${MAX_SELECTED}; Ogen takes up to ${MAX_SELECTED} in one go.`);
+  };
 
   const loadMore = async () => {
     if (!list.nextPageToken) return;
+    moreRequest.current?.abort();
+    const controller = new AbortController();
+    moreRequest.current = controller;
     setLoadingMore(true);
     try {
-      const r = await listFeedback(filter, { statuses: tabDef.statuses, sort, pageSize: PAGE, pageToken: list.nextPageToken });
+      const r = await listFeedback(
+        filter,
+        { statuses: tabDef.statuses, sort, pageSize: PAGE, pageToken: list.nextPageToken },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       setList((l) => ({ ...l, items: [...l.items, ...(r.items ?? [])], nextPageToken: r.nextPageToken ?? "" }));
     } catch (e) {
-      toast(errorMessage(e, "Couldn’t load more."), { tone: "error" });
+      if (!controller.signal.aborted) toast(errorMessage(e, "Couldn’t load more."), { tone: "error" });
     } finally {
-      setLoadingMore(false);
+      if (moreRequest.current === controller) {
+        moreRequest.current = null;
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -240,6 +282,8 @@ export function FeedbackInbox() {
         email,
       );
       toast(email ? `Assigned ${rows.length === 1 ? rows[0].displayId : `${rows.length} items`}.` : "Unassigned.");
+      // An assignee filter may no longer match these rows.
+      reload();
     } catch (e) {
       setList((l) => ({ ...l, items: l.items.map((i) => (before.has(i.id) ? { ...i, assigneeEmail: before.get(i.id) ?? "" } : i)) }));
       toast(errorMessage(e, "Couldn’t assign."), { tone: "error" });
@@ -286,7 +330,7 @@ export function FeedbackInbox() {
     !counts ? null : t.key === "all" ? counts.total : (counts.counts[t.statuses[0]] ?? 0);
   const total = tabCount(tabDef);
   const allState: boolean | "indeterminate" =
-    selected.size === 0 ? false : selected.size === items.length ? true : "indeterminate";
+    selected.size === 0 ? false : selected.size === Math.min(items.length, MAX_SELECTED) ? true : "indeterminate";
   const filtered = tokens.length > 0;
   const sortLabel = SORTS.find((s) => s.key === sort)?.label.toLowerCase() ?? "";
   const selectedRows = items.filter((i) => selected.has(i.id));
@@ -407,7 +451,7 @@ export function FeedbackInbox() {
               )}
             </div>
           ) : (
-            <div ref={containerRef} role="grid" aria-label="Feedback" className="divide-y divide-border">
+            <div ref={containerRef} role="table" aria-label="Feedback" className="divide-y divide-border">
               {selected.size > 0 ? (
                 <div className={cn(FEEDBACK_GRID, "bg-secondary/60 px-6 py-2")}>
                   <span className="col-span-full flex flex-wrap items-center gap-2">
@@ -449,7 +493,7 @@ export function FeedbackInbox() {
                   </span>
                 </div>
               ) : (
-                <FeedbackHeaderRow selectable allState={allState} onToggleAll={() => setSelected(new Set(items.map((i) => i.id)))} />
+                <FeedbackHeaderRow selectable allState={allState} onToggleAll={selectAll} />
               )}
               <FeedbackRows
                 items={items}

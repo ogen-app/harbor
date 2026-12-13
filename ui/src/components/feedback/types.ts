@@ -276,4 +276,6 @@ export interface FeedbackFilter {
   ratingMin: string;
   tags: string[];
   q: string;
+  // Received on or after this day, YYYY-MM-DD.
+  since: string;
 }
