@@ -34,6 +34,7 @@ export const EMPTY_FILTER: FeedbackFilter = {
   ratingMin: "",
   tags: [],
   q: "",
+  since: "",
 };
 
 // filterQuery renders a filter as the list and counts query.
@@ -51,7 +52,14 @@ export function filterQuery(f: FeedbackFilter): URLSearchParams {
   if (f.ratingMin) qs.set("ratingMin", f.ratingMin);
   for (const v of f.tags) qs.append("tag", v);
   if (f.q) qs.set("q", f.q);
+  if (f.since) qs.set("from", sinceTime(f.since));
   return qs;
+}
+
+// sinceTime reads a "received since" date (YYYY-MM-DD) as the start of that
+// day in UTC; a full time passes through.
+export function sinceTime(since: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(since) ? `${since}T00:00:00Z` : since;
 }
 
 export function listFeedback(
@@ -93,11 +101,27 @@ export function assign(ids: string[], assigneeEmail: string) {
   return api<BulkResult>("/api/feedback/assign", { method: "POST", json: { ids, assigneeEmail } });
 }
 
+// Tag writes replace an item's whole tag list, so two in flight could land out
+// of order and the older list win. Writes to one item queue behind each other,
+// whoever sends them.
+const tagWrites = new Map<string, Promise<unknown>>();
+
 export function setTags(id: string, tags: string[]) {
-  return api<FeedbackSummary>(`/api/feedback/${encodeURIComponent(id)}/tags`, {
-    method: "PUT",
-    json: { tags },
-  });
+  const prev = tagWrites.get(id) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(() =>
+      api<FeedbackSummary>(`/api/feedback/${encodeURIComponent(id)}/tags`, {
+        method: "PUT",
+        json: { tags },
+      }),
+    );
+  tagWrites.set(id, next);
+  const done = () => {
+    if (tagWrites.get(id) === next) tagWrites.delete(id);
+  };
+  next.then(done, done);
+  return next;
 }
 
 export function addMessage(

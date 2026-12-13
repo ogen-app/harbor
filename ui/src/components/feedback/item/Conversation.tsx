@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LockIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -70,10 +70,28 @@ function Bubble({ message, onEdited }: { message: Message; onEdited: () => void 
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(message.body);
   const [busy, setBusy] = useState(false);
-  // Read the clock once per render pass; the pencil shows while the window is
-  // open when the page renders.
-  const [now] = useState(() => Date.now());
-  const editable = user?.email === message.authorEmail && now - new Date(message.createdAt).getTime() < EDIT_WINDOW_MS;
+  const deadline = new Date(message.createdAt).getTime() + EDIT_WINDOW_MS;
+  const [open, setOpen] = useState(() => Date.now() < deadline);
+  // Close the window when it runs out, so the pencil goes with it.
+  useEffect(() => {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    const t = window.setTimeout(() => setOpen(false), left);
+    return () => window.clearTimeout(t);
+  }, [deadline]);
+  const editable = user?.email === message.authorEmail && open;
+
+  // startEdit drafts from the message as it is now, which a refetch may have
+  // changed since this bubble mounted.
+  const startEdit = () => {
+    if (Date.now() >= deadline) {
+      setOpen(false);
+      toast("The 5 minutes to edit this have passed.", { tone: "error" });
+      return;
+    }
+    setBody(message.body);
+    setEditing(true);
+  };
 
   const save = async () => {
     setBusy(true);
@@ -112,7 +130,7 @@ function Bubble({ message, onEdited }: { message: Message; onEdited: () => void 
           {editable && !editing && (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={startEdit}
               aria-label="Edit"
               className="cursor-pointer opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             >

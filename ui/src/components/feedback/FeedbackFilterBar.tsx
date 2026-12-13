@@ -20,7 +20,8 @@ type Key =
   | "rating"
   | "linear"
   | "issue"
-  | "tag";
+  | "tag"
+  | "since";
 
 export type FilterToken = SmartFilterToken<Key>;
 
@@ -41,6 +42,7 @@ const FIELDS: SmartFilterField<Key>[] = [
   { key: "linear", label: "Has Linear issue", type: "enum", operators: ["is"], options: YES_NO },
   { key: "issue", label: "Linear issue", type: "text", operators: ["is"], valuePlaceholder: "e.g. CON-612" },
   { key: "tag", label: "Tag", type: "text", operators: ["is"], valuePlaceholder: "tag" },
+  { key: "since", label: "Received", type: "text", operators: ["since"], valuePlaceholder: "a date, YYYY-MM-DD" },
 ];
 
 const yesNo = (v: string): "" | "true" | "false" => (v === "yes" ? "true" : v === "no" ? "false" : "");
@@ -88,6 +90,9 @@ export function tokensToFilter(tokens: FilterToken[]): FeedbackFilter {
       case "tag":
         f.tags.push(v.toLowerCase());
         break;
+      case "since":
+        if (/^\d{4}-\d{2}-\d{2}/.test(v)) f.since = v.slice(0, 10);
+        break;
     }
   }
   return f;
@@ -111,6 +116,7 @@ export function filterToTokens(f: FeedbackFilter): FilterToken[] {
   add("linear", f.hasIssue === "true" ? "yes" : f.hasIssue === "false" ? "no" : "");
   add("issue", f.issueKey);
   f.tags.forEach((v) => add("tag", v));
+  add("since", f.since, "since");
   return out;
 }
 

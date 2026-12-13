@@ -63,7 +63,10 @@ export function SettingsDrawer({ open, onOpenChange }: { open: boolean; onOpenCh
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
+    // Drop the last draft: only what this read returns may be saved, so an old
+    // copy can't overwrite another admin's changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSettings(null);
     setError(null);
     setLoadError(null);
     getSettings(controller.signal)

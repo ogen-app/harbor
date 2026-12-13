@@ -27,10 +27,15 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "90", label: "90 days" },
 ];
 
-// inbox links to the inbox with a filter.
-function inbox(params: Record<string, string>): string {
-  const qs = new URLSearchParams(params);
-  return `/feedback${qs.toString() ? `?${qs}` : ""}`;
+// inboxLink builds links to the inbox with a filter plus the groups picked
+// here and, for numbers about the period, its start day.
+function inboxLink(groups: string[], since: string) {
+  return (params: Record<string, string>, opts: { period?: boolean } = {}): string => {
+    const qs = new URLSearchParams(params);
+    for (const g of groups) qs.append("group", g);
+    if (opts.period) qs.set("from", since);
+    return `/feedback${qs.toString() ? `?${qs}` : ""}`;
+  };
 }
 
 function Cell({
@@ -123,6 +128,8 @@ export function InsightsView() {
   const [data, setData] = useState<{ insights: Insights | null; available: boolean; error?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<Date | null>(null);
+  // The first day of the period the numbers on screen cover, for links.
+  const [since, setSince] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,6 +137,7 @@ export function InsightsView() {
     getInsights({ from, groups: groupIds }, controller.signal)
       .then((r) => {
         setData(r);
+        setSince(from.slice(0, 10));
         setError(null);
         setUpdated(new Date());
       })
@@ -143,6 +151,7 @@ export function InsightsView() {
   const groupTotal = useMemo(() => (ins ? ins.byGroup.reduce((s, g) => s + g.count, 0) : 0), [ins]);
   const topGroup = ins?.byGroup.filter((g) => g.key !== "other").sort((a, b) => b.count - a.count)[0];
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? id;
+  const inbox = inboxLink(groupIds, since);
 
   return (
     <main className="flex flex-1 flex-col overflow-auto">
@@ -216,7 +225,7 @@ export function InsightsView() {
                 </div>
               </div>
               <div className="grid grid-cols-2 divide-border border-b border-border sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
-                <Cell label={`Last ${period} days`} value={ins.received} sub={change(ins.received, ins.receivedPrevious)} href={inbox({ tab: "all" })} />
+                <Cell label={`Last ${period} days`} value={ins.received} sub={change(ins.received, ins.receivedPrevious)} href={inbox({ tab: "all" }, { period: true })} />
                 <Cell
                   label="First reply"
                   value={duration(ins.medianFirstReplySeconds)}
@@ -226,7 +235,7 @@ export function InsightsView() {
                   label="Rating"
                   value={ins.ratingCount ? ins.avgRating.toFixed(1) : "—"}
                   sub={`${ins.ratingCount} rated`}
-                  href={inbox({ tab: "all", ratingMin: "1" })}
+                  href={inbox({ tab: "all", ratingMin: "1" }, { period: true })}
                 />
                 <Cell
                   label={topGroup ? `From ${topGroup.key}` : "From a group"}
@@ -245,7 +254,7 @@ export function InsightsView() {
                   title="Where it came from"
                   rows={ins.bySource}
                   label={(k) => SOURCE_LABEL[k as FeedbackSource] ?? k}
-                  href={(k) => inbox({ tab: "all", source: k })}
+                  href={(k) => inbox({ tab: "all", source: k }, { period: true })}
                 />
                 <Bars title="Top tags (open items)" rows={ins.topTags} href={(k) => inbox({ tab: "all", tag: k })} />
                 <Bars
@@ -301,7 +310,7 @@ export function InsightsView() {
                         const max = ins.topWorkspaces[0]?.count || 1;
                         return (
                           <li key={w.tenantId}>
-                            <Link href={inbox({ tab: "all", tenant: w.tenantId })} className="group block">
+                            <Link href={inbox({ tab: "all", tenant: w.tenantId }, { period: true })} className="group block">
                               <span className="flex items-baseline justify-between gap-2 text-sm">
                                 <span title={w.name} className="truncate group-hover:underline">
                                   {w.name}

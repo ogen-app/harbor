@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { LockIcon, NoteIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,12 +27,14 @@ const NEXT: Exclude<FeedbackStatus, "new" | "duplicate">[] = ["in_review", "back
 // item in the same write. There's no "ask the tester": testers can't reply.
 export const Composer = forwardRef<
   ComposerHandle,
-  { item: FeedbackSummary; signAs: string; onSent: () => void }
->(function Composer({ item, signAs, onSent }, ref) {
+  // openWith is the mode the page was opened to write in (?compose=), focused
+  // as the composer mounts.
+  { item: FeedbackSummary; signAs: string; onSent: () => void; openWith?: ComposerMode | null }
+>(function Composer({ item, signAs, onSent, openWith }, ref) {
   const toast = useToast();
   const { user } = useAuth();
   const { templates, reload } = useTemplates();
-  const [mode, setMode] = useState<ComposerMode>("reply");
+  const [mode, setMode] = useState<ComposerMode>(openWith ?? "reply");
   const [body, setBody] = useState("");
   const [next, setNext] = useState<"" | (typeof NEXT)[number]>("");
   const [reason, setReason] = useState<RejectReason | "">("");
@@ -40,6 +42,12 @@ export const Composer = forwardRef<
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  // In flight, as a ref so a second Cmd+Enter in the same tick sees it.
+  const sending = useRef(false);
+
+  useEffect(() => {
+    if (openWith) area.current?.focus();
+  }, [openWith]);
 
   useImperativeHandle(ref, () => ({
     focus: (m) => {
@@ -70,7 +78,8 @@ export const Composer = forwardRef<
 
   const send = async () => {
     const text = body.trim();
-    if (!text || (next === "rejected" && !reason)) return;
+    if (sending.current || !text || (next === "rejected" && !reason)) return;
+    sending.current = true;
     setBusy(true);
     try {
       await addMessage(item.id, {
@@ -89,6 +98,7 @@ export const Composer = forwardRef<
     } catch (e) {
       toast(errorMessage(e, "Couldn’t send."), { tone: "error" });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -118,6 +128,7 @@ export const Composer = forwardRef<
           ref={area}
           rows={4}
           value={body}
+          readOnly={busy}
           maxLength={MAX_MESSAGE}
           aria-label={note ? "Internal note" : "Reply"}
           placeholder={note ? "Only Harbor admins see this." : "Write to the tester. Type / for a template."}

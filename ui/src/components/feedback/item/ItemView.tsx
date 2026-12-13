@@ -23,7 +23,7 @@ import { nextAfter } from "../nav";
 import { adminName, useAdmins } from "../useLookups";
 import { ShortcutsDialog, useTriageKeys } from "../useTriageKeys";
 import { useStatusFlow } from "../useStatusFlow";
-import { Composer, type ComposerHandle } from "./Composer";
+import { Composer, type ComposerHandle, type ComposerMode } from "./Composer";
 import { Conversation } from "./Conversation";
 import { MessageCard } from "./MessageCard";
 import { ContextCard, FromCard, TagsCard } from "./SideCards";
@@ -77,6 +77,7 @@ export function ItemView() {
   const [tagOpen, setTagOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [next, setNext] = useState("");
+  const [openWith, setOpenWith] = useState<ComposerMode | null>(null);
   const composer = useRef<ComposerHandle>(null);
 
   // Read the ref from the URL after mount, and again when Next or a
@@ -89,7 +90,7 @@ export function ItemView() {
     setNext(nextAfter(r));
     setLoad({ state: "loading" });
     const compose = new URLSearchParams(window.location.search).get("compose");
-    if (compose === "reply" || compose === "note") window.setTimeout(() => composer.current?.focus(compose), 300);
+    setOpenWith(compose === "reply" || compose === "note" ? compose : null);
   }, [pathname]);
 
   useEffect(() => {
@@ -287,7 +288,7 @@ export function ItemView() {
               <CardTitle right={<span className="text-xs text-tertiary-foreground">R reply · N note</span>}>Conversation</CardTitle>
               <div className="space-y-4 px-5 py-4">
                 <Conversation timeline={detail.timeline} receivedAt={item.createdAt} testerName={tester} onChanged={reload} />
-                <Composer ref={composer} item={item} signAs={signAs} onSent={reload} />
+                <Composer key={item.id} ref={composer} item={item} signAs={signAs} onSent={reload} openWith={openWith} />
               </div>
             </Card>
           </div>
