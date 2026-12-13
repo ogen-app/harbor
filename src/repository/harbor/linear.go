@@ -100,7 +100,8 @@ type LinearRepository interface {
 	Events(ctx context.Context, issueIDs []string, limit int) ([]LinearIssueEvent, error)
 	// DuplicatesOf lists the live issues Linear marked duplicates of issueID.
 	DuplicatesOf(ctx context.Context, issueID string) ([]LinearIssue, error)
-	// DueForReconcile lists the live issues still open, or changed since.
+	// DueForReconcile lists the live issues still open, or changed in Linear
+	// since (not merely synced: a reconcile refreshes synced_at every run).
 	DueForReconcile(ctx context.Context, since time.Time) ([]string, error)
 	Settings(ctx context.Context) (LinearSettings, error)
 	SaveSettings(ctx context.Context, defaults map[string]LinearDefaults, mapping LinearMapping, updatedBy string) (LinearSettings, error)
@@ -188,7 +189,7 @@ func (r *linearRepository) DueForReconcile(ctx context.Context, since time.Time)
 	var ids []string
 	err := r.db.NewSelect().Model((*LinearIssue)(nil)).Column("issue_id").
 		Where("li.deleted_at IS NULL").
-		Where("(li.state_type NOT IN ('completed', 'canceled') OR li.linear_updated_at >= ? OR li.synced_at >= ?)", since, since).
+		Where("(li.state_type NOT IN ('completed', 'canceled') OR li.linear_updated_at >= ?)", since).
 		Order("li.issue_id").
 		Scan(ctx, &ids)
 	return ids, err

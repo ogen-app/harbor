@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // issueFields is the selection every issue read uses.
@@ -125,8 +126,11 @@ func (c *Client) Issue(ctx context.Context, idOrKey string) (Issue, error) {
 		Issue *Issue `json:"issue"`
 	}
 	if err := c.do(ctx, `query($id: String!) { issue(id: $id) { `+issueFields+` } }`, map[string]any{"id": idOrKey}, &out); err != nil {
+		// Only Linear saying the entity isn't there means the issue is gone;
+		// any other error (access, query, outage) is passed on, so a webhook
+		// is retried rather than taken as a deletion.
 		var le *Error
-		if errors.As(err, &le) {
+		if errors.As(err, &le) && strings.Contains(strings.ToLower(le.Message), "not found") {
 			return Issue{}, ErrIssueNotFound
 		}
 		return Issue{}, err
@@ -168,6 +172,13 @@ func (c *Client) CreateIssue(ctx context.Context, in CreateIssueInput) (Issue, e
 	err := c.do(ctx, `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { `+issueFields+` } } }`,
 		map[string]any{"input": in}, &out)
 	if err != nil {
+		// A retried create can fail because an earlier attempt, whose answer
+		// was lost, already made the issue under this id: then that's it.
+		if in.ID != "" {
+			if made, lookErr := c.Issue(ctx, in.ID); lookErr == nil {
+				return made, nil
+			}
+		}
 		return Issue{}, err
 	}
 	if !out.IssueCreate.Success || out.IssueCreate.Issue == nil {

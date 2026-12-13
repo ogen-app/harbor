@@ -84,6 +84,9 @@ export interface CardLink {
 export interface LinearCardData {
   status: LinearStatus;
   links: CardLink[];
+  // false when Ogen can't be reached; links is then empty.
+  available: boolean;
+  error?: string;
 }
 
 export interface Picked<T> {

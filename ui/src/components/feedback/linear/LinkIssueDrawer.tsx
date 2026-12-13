@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -46,12 +46,15 @@ export function LinkIssueDrawer({
   const [connected, setConnected] = useState(true);
   const [busy, setBusy] = useState("");
 
+  // Reset once per selection; a parent re-render with the same items keeps
+  // the search.
+  const selection = items?.map((i) => i.id).join(",") ?? "";
   useEffect(() => {
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQ("");
     setResults([]);
-  }, [open]);
+  }, [open, selection]);
 
   useEffect(() => {
     const text = q.trim();

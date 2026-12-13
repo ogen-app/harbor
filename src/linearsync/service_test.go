@@ -316,6 +316,109 @@ func TestWebhookIgnoresIssuesItDidntLink(t *testing.T) {
 	}
 }
 
+func TestFailedSyncIsRedoneOnRetry(t *testing.T) {
+	h := newHarness(item("1", "new", "ann", "acme"))
+	h.linked(t, issue("i1", "CON-1", linear.StateBacklog), "1")
+	moved := issue("i1", "OPS-7", linear.StateStarted)
+	moved.Team = linear.Team{ID: "t2", Key: "OPS"}
+	h.api.set(moved)
+	// Ogen is down for the snapshot write: Harbor keeps the old row.
+	h.ogen.failLinks = 1
+	if _, err := h.svc.Apply(t.Context(), moved, "Ira"); err == nil {
+		t.Fatal("a failed Ogen write reported success")
+	}
+	if h.repo.issues["i1"].Identifier != "CON-1" || len(h.repo.events) != 0 {
+		t.Fatalf("Harbor recorded a change Ogen never got: %+v, %d events", h.repo.issues["i1"], len(h.repo.events))
+	}
+	// The retry (webhook or reconcile) does every step.
+	if _, err := h.svc.Apply(t.Context(), moved, "Ira"); err != nil {
+		t.Fatal(err)
+	}
+	if keys := h.ogen.linkKeys("1"); !slices.Equal(keys, []string{"OPS-7:started"}) || h.ogen.status("1") != "in_development" {
+		t.Errorf("after retry links = %v, status = %s", keys, h.ogen.status("1"))
+	}
+	if h.repo.issues["i1"].Identifier != "OPS-7" || len(h.repo.events) != 2 {
+		t.Errorf("after retry row = %+v, events = %+v", h.repo.issues["i1"], h.repo.events)
+	}
+}
+
+func TestFailedMoveAfterTheKeyChangedIsFinished(t *testing.T) {
+	h := newHarness(item("1", "new", "ann", "acme"))
+	h.linked(t, issue("i1", "CON-1", linear.StateBacklog), "1")
+	moved := issue("i1", "OPS-7", linear.StateStarted)
+	moved.Team = linear.Team{ID: "t2", Key: "OPS"}
+	h.api.set(moved)
+	// The snapshot (new key) lands, then the attachment refresh fails before
+	// the move: Ogen now has OPS-7 while Harbor still has CON-1.
+	h.svc.publicURL = "https://harbor.test"
+	h.ogen.failLinks = 0
+	failing := &failingAttachments{fakeAPI: h.api, fail: 1}
+	h.svc.api = failing
+	if _, err := h.svc.Apply(t.Context(), moved, ""); err == nil {
+		t.Fatal("expected the attachment failure")
+	}
+	h.svc.api = h.api
+	if _, err := h.svc.Apply(t.Context(), moved, ""); err != nil {
+		t.Fatal(err)
+	}
+	if h.ogen.status("1") != "in_development" {
+		t.Errorf("status = %s; the retry lost the items under the new key", h.ogen.status("1"))
+	}
+}
+
+func TestDuplicateTransferNeverDropsBothLinks(t *testing.T) {
+	h := newHarness(item("1", "new", "ann", "acme"))
+	h.linked(t, issue("i1", "CON-1", linear.StateUnstarted), "1")
+	h.api.set(issue("i9", "CON-9", linear.StateStarted))
+	dup := issue("i1", "CON-1", linear.StateCanceled)
+	dup.DuplicateOf = &linear.IssueRef{ID: "i9", Identifier: "CON-9"}
+	h.api.set(dup)
+	h.ogen.failLinks, h.ogen.failMode = 1, ogenfeedback.LinksRemove
+	if _, err := h.svc.Apply(t.Context(), dup, ""); err == nil {
+		t.Fatal("expected the remove to fail")
+	}
+	if keys := h.ogen.linkKeys("1"); len(keys) != 2 {
+		t.Fatalf("links after a failed remove = %v, want both issues", keys)
+	}
+	if _, err := h.svc.Apply(t.Context(), dup, ""); err != nil {
+		t.Fatal(err)
+	}
+	if keys := h.ogen.linkKeys("1"); !slices.Equal(keys, []string{"CON-9:started"}) {
+		t.Errorf("after retry links = %v", keys)
+	}
+}
+
+func TestEndlessPagesAreAnErrorNotATruncation(t *testing.T) {
+	h := newHarness(item("1", "new", "ann", "acme"))
+	h.ogen.endless = true
+	if _, err := h.svc.Issues(t.Context(), IssueFilter{}); !errors.Is(err, ErrIncomplete) {
+		t.Errorf("err = %v, want ErrIncomplete", err)
+	}
+}
+
+func TestPickersStopAtDisconnect(t *testing.T) {
+	h := newHarness()
+	if _, err := h.svc.Teams(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.Disconnect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.Teams(t.Context()); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("cached teams after disconnect: %v", err)
+	}
+}
+
+func TestCreatePassesAStableID(t *testing.T) {
+	h := newHarness(item("1", "new", "ann", "acme"))
+	if _, err := h.svc.Create(t.Context(), CreateInput{FeedbackIDs: []string{"1"}, Title: "x", TeamID: "t1"}, serhii); err != nil {
+		t.Fatal(err)
+	}
+	if h.api.created[0].ID == "" {
+		t.Error("issueCreate had no id to make a retry safe")
+	}
+}
+
 func TestDraftDescribesWithoutTesters(t *testing.T) {
 	h := newHarness(item("1", "new", "ann", "acme"), item("2", "new", "cat", "bloom"))
 	h.ogen.details["1"] = ogenfeedback.Feedback{

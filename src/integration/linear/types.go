@@ -85,6 +85,9 @@ type Issue struct {
 
 // CreateIssueInput is what Harbor fills in when it creates an issue.
 type CreateIssueInput struct {
+	// ID is chosen by Harbor, so a create whose answer was lost can be found
+	// instead of sent again.
+	ID          string   `json:"id,omitempty"`
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	TeamID      string   `json:"teamId"`

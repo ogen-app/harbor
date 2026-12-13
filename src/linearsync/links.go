@@ -2,12 +2,15 @@ package linearsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"github.com/ogen-app/harbor/src/integration/linear"
 	"github.com/ogen-app/harbor/src/repository/harbor"
@@ -17,10 +20,13 @@ import (
 const (
 	maxCreateIDs  = 50
 	maxTitleRunes = 255
-	// Ogen pages hold at most 100 items; an issue never has more than this
-	// many linked, in practice.
-	maxItemPages = 20
+	// A guard against a page token that never ends, far past any real inbox
+	// (100 items a page).
+	maxItemPages = 1000
 )
+
+// ErrIncomplete is returned when Ogen kept returning pages past the guard.
+var ErrIncomplete = errors.New("linear: the linked feedback didn't fit in the pages Harbor reads")
 
 // itemsForKey lists every feedback item linked to the issue with this key,
 // whatever its status.
@@ -29,6 +35,29 @@ func (s *Service) itemsForKey(ctx context.Context, key string) ([]ogenfeedback.S
 		return nil, nil
 	}
 	return s.listAll(ctx, ogenfeedback.Filter{IssueKey: key})
+}
+
+// itemsForKeys lists the items linked under any of the keys, once each.
+func (s *Service) itemsForKeys(ctx context.Context, keys ...string) ([]ogenfeedback.Summary, error) {
+	var out []ogenfeedback.Summary
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if seen["key:"+k] {
+			continue
+		}
+		seen["key:"+k] = true
+		items, err := s.itemsForKey(ctx, k)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			if !seen[it.ID] {
+				seen[it.ID] = true
+				out = append(out, it)
+			}
+		}
+	}
+	return out, nil
 }
 
 // allLinked lists every feedback item linked to any issue.
@@ -46,11 +75,11 @@ func (s *Service) listAll(ctx context.Context, f ogenfeedback.Filter) ([]ogenfee
 		}
 		out = append(out, page.Items...)
 		if page.NextPageToken == "" {
-			break
+			return out, nil
 		}
 		token = page.NextPageToken
 	}
-	return out, nil
+	return nil, ErrIncomplete
 }
 
 func ids(items []ogenfeedback.Summary) []string {
@@ -234,6 +263,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput, a Admin) (harbor.L
 		return harbor.LinearIssue{}, ErrNotConnected
 	}
 	issue, err := s.api.CreateIssue(ctx, linear.CreateIssueInput{
+		ID:    uuid.NewString(),
 		Title: in.Title, Description: in.Description, TeamID: in.TeamID, ProjectID: in.ProjectID,
 		Priority: in.Priority, AssigneeID: in.AssigneeID, CycleID: in.CycleID, LabelIDs: in.LabelIDs,
 		CreateAsUser: cmpOr(a.Name, a.Email), DisplayIconURL: a.Picture,

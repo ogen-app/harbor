@@ -83,7 +83,33 @@ export function getFeedback(ref: string, signal?: AbortSignal) {
   return api<FeedbackDetail>(`/api/feedback/${encodeURIComponent(ref)}`, { signal });
 }
 
+// Ogen takes at most this many ids in one write.
+export const MAX_IDS = 100;
+
+// inBatches runs a bulk write over ids in batches of MAX_IDS, one after
+// another, and merges what each changed and skipped.
+async function inBatches(ids: string[], write: (batch: string[]) => Promise<BulkResult>): Promise<BulkResult> {
+  const out: BulkResult = { updated: [], skipped: [] };
+  for (let i = 0; i < ids.length; i += MAX_IDS) {
+    const r = await write(ids.slice(i, i + MAX_IDS));
+    out.updated.push(...r.updated);
+    out.skipped.push(...r.skipped);
+    if (r.root) out.root = r.root;
+  }
+  return out;
+}
+
 export function setStatus(body: {
+  ids: string[];
+  status: FeedbackStatus;
+  reason?: string;
+  message?: string;
+  notify: boolean;
+}) {
+  return inBatches(body.ids, (ids) => setStatusOnce({ ...body, ids }));
+}
+
+function setStatusOnce(body: {
   ids: string[];
   status: FeedbackStatus;
   reason?: string;
@@ -94,11 +120,15 @@ export function setStatus(body: {
 }
 
 export function markDuplicate(body: { ids: string[]; originalId: string; notify: boolean }) {
-  return api<BulkResult>("/api/feedback/duplicate", { method: "POST", json: body });
+  return inBatches(body.ids, (ids) =>
+    api<BulkResult>("/api/feedback/duplicate", { method: "POST", json: { ...body, ids } }),
+  );
 }
 
 export function assign(ids: string[], assigneeEmail: string) {
-  return api<BulkResult>("/api/feedback/assign", { method: "POST", json: { ids, assigneeEmail } });
+  return inBatches(ids, (batch) =>
+    api<BulkResult>("/api/feedback/assign", { method: "POST", json: { ids: batch, assigneeEmail } }),
+  );
 }
 
 // Tag writes replace an item's whole tag list, so two in flight could land out

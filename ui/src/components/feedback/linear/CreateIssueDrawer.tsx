@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -71,11 +71,19 @@ export function CreateIssueDrawer({
   const [projectQuery, setProjectQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The form is set up once per selection: a parent re-render (the card's
+  // 30 s poll) hands a new array with the same items, which must not reset
+  // what the admin typed.
+  const selection = items?.map((i) => i.id).join(",") ?? "";
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  });
 
   // Open: the draft from the items, and the team-independent pickers.
   useEffect(() => {
+    const items = itemsRef.current;
     if (!open || !items) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setForm(null);
     setLoadError(null);
     setError(null);
@@ -101,7 +109,7 @@ export function CreateIssueDrawer({
         });
       })
       .catch((e: unknown) => setLoadError(lin.linearError(e, "Couldn’t open Linear.")));
-  }, [open, items]);
+  }, [open, selection]);
 
   // A team brings its own projects, labels and cycles.
   const teamId = form?.teamId ?? "";

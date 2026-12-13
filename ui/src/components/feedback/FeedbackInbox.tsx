@@ -227,7 +227,13 @@ export function FeedbackInbox() {
     },
     [items, router],
   );
-  const { activeIndex, containerRef } = useRowKeyboardNav({ count: items.length, onOpen: (i) => open(items[i]) });
+  // The Linear issues tab shows issues: the feedback rows (and the keys that
+  // act on them) are out of play there.
+  const feedbackShown = tab !== "linear";
+  const { activeIndex, containerRef } = useRowKeyboardNav({
+    count: feedbackShown ? items.length : 0,
+    onOpen: (i) => open(items[i]),
+  });
 
   // What an action applies to: the selection, else the highlighted row.
   const targets = useCallback((): FeedbackSummary[] => {
@@ -348,7 +354,7 @@ export function FeedbackInbox() {
       l: () => linearOn && targets().length > 0 && setLinearDrawer({ kind: "link", items: targets() }),
       "?": () => setShortcutsOpen(true),
     },
-    ready,
+    ready && feedbackShown,
   );
 
   const tabCount = (t: (typeof TABS)[number]) =>

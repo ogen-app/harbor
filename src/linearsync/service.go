@@ -270,15 +270,17 @@ func (s *Service) Cycles(ctx context.Context, teamID string) ([]linear.Cycle, er
 
 // cached reads key from the cache, or loads it while connected.
 func cached[T any](ctx context.Context, s *Service, key string, load func(context.Context) ([]T, error)) ([]T, error) {
-	if v, ok := s.cache.get(key, s.now()); ok {
-		return v.([]T), nil
-	}
+	// The connection is checked before the cache, so a disconnect shows at
+	// once rather than when the cached lists expire.
 	ok, _, err := s.connected(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, ErrNotConnected
+	}
+	if v, ok := s.cache.get(key, s.now()); ok {
+		return v.([]T), nil
 	}
 	v, err := load(ctx)
 	if err != nil {

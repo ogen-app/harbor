@@ -30,10 +30,10 @@ func TestLinearRepository(t *testing.T) {
 		t.Errorf("after update = %+v, %v", got, err)
 	}
 
-	// i2 was synced just now, so it's due this week; a week from now only the
-	// open one is.
+	// i2 last changed in Linear a month ago: only the open one is due, however
+	// recently Harbor synced i2.
 	due, err := repo.DueForReconcile(ctx, time.Now().Add(-7*24*time.Hour))
-	if err != nil || !slices.Equal(due, []string{"i1", "i2"}) {
+	if err != nil || !slices.Equal(due, []string{"i1"}) {
 		t.Errorf("due = %v, %v", due, err)
 	}
 	dup := &LinearIssue{IssueID: "i3", Identifier: "CON-3", StateType: "canceled", DuplicateOfID: "i1"}

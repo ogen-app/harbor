@@ -103,4 +103,8 @@ func TestLinearNotConnected(t *testing.T) {
 	if code, _ := fx.do(t, "POST", "/api/linear/issues", `{"feedbackIds":["f1"],"title":"","teamId":"t1"}`); code != fiber.StatusUnprocessableEntity {
 		t.Errorf("empty title = %d, want 422", code)
 	}
+	// Ogen isn't configured either: the card is a soft state, not a 503.
+	if code, body := fx.do(t, "GET", "/api/linear/feedback/f1", ""); code != fiber.StatusOK || body["available"] != false || body["error"] == nil {
+		t.Errorf("card = %d %v", code, body)
+	}
 }
