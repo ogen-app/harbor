@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { cn } from "@/lib/utils";
 import { Initials, Kbd } from "./bits";
-import { MAX_TAGS, STATUS_LABEL, STATUS_MENU, cleanTag } from "./labels";
+import { MAX_TAGS, STATUS_LABEL, STATUS_MENU, cleanTag, trimDashes } from "./labels";
 import { useAdmins } from "./useLookups";
 import type { FeedbackStatus } from "./types";
 
@@ -136,7 +136,7 @@ export function TagPopover({
   suggestions?: string[];
 }) {
   const [text, setText] = useState("");
-  const tag = cleanTag(text).replace(/^-+|-+$/g, "");
+  const tag = trimDashes(cleanTag(text));
   const add = (t: string) => {
     if (!t) return;
     onAdd(t);

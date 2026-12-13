@@ -20,7 +20,7 @@ import { EMPTY_FILTER, assign, countFeedback, errorMessage, filterQuery, listFee
 import { Card, Kbd, Unavailable } from "./bits";
 import { FeedbackFilterBar, type FilterToken, filterToTokens, tokensToFilter } from "./FeedbackFilterBar";
 import { FeedbackHeaderRow, FeedbackRows, FEEDBACK_GRID, SkeletonRows } from "./FeedbackTable";
-import { MAX_TAGS } from "./labels";
+import { MAX_TAGS, byText } from "./labels";
 import { AssignMenu, MenuButton, StatusMenu, TagPopover } from "./Menus";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { rememberNav } from "./nav";
@@ -294,7 +294,7 @@ export function FeedbackInbox() {
   const doTag = async (rows: FeedbackSummary[], tag: string) => {
     const changing = rows.filter((r) => !r.tags.includes(tag) && r.tags.length < MAX_TAGS);
     if (changing.length === 0) return;
-    const next = new Map(changing.map((r) => [r.id, [...r.tags, tag].sort()]));
+    const next = new Map(changing.map((r) => [r.id, [...r.tags, tag].sort(byText)]));
     setList((l) => ({ ...l, items: l.items.map((i) => (next.has(i.id) ? { ...i, tags: next.get(i.id)! } : i)) }));
     const results = await Promise.allSettled(changing.map((r) => setTags(r.id, next.get(r.id)!)));
     const failed = results.filter((r) => r.status === "rejected").length;
@@ -334,7 +334,7 @@ export function FeedbackInbox() {
   const filtered = tokens.length > 0;
   const sortLabel = SORTS.find((s) => s.key === sort)?.label.toLowerCase() ?? "";
   const selectedRows = items.filter((i) => selected.has(i.id));
-  const allTags = useMemo(() => [...new Set(items.flatMap((i) => i.tags))].sort(), [items]);
+  const allTags = useMemo(() => [...new Set(items.flatMap((i) => i.tags))].sort(byText), [items]);
 
   return (
     <main className="flex flex-1 flex-col overflow-auto">

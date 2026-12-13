@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage, setTags } from "../api";
 import { Card, CardTitle, Chip, StatusPill } from "../bits";
-import { MAX_TAGS } from "../labels";
+import { MAX_TAGS, byText } from "../labels";
 import { TagPopover } from "../Menus";
 import { useLinks } from "../useLookups";
 import type { FeedbackDetail, FeedbackSummary } from "../types";
@@ -97,7 +97,7 @@ function browserOf(ua: string): string {
     /Edg\/(\d+)/.exec(ua)?.[0].replace("Edg/", "Edge ") ??
     /Firefox\/(\d+)/.exec(ua)?.[0].replace("/", " ") ??
     /Chrome\/(\d+)/.exec(ua)?.[0].replace("/", " ") ??
-    (/Version\/(\d+).*Safari/.exec(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)?.[1]}` : "");
+    (ua.includes("Safari") && /Version\/(\d+)/.exec(ua) ? `Safari ${/Version\/(\d+)/.exec(ua)?.[1]}` : "");
   const os = /Mac OS X/.test(ua)
     ? "macOS"
     : /Windows/.test(ua)
@@ -258,7 +258,7 @@ export function TagsCard({
             <TagPopover
               open={open}
               onOpenChange={onOpenChange}
-              onAdd={(t) => !tags.includes(t) && void write([...tags, t].sort())}
+              onAdd={(t) => !tags.includes(t) && void write([...tags, t].sort(byText))}
               trigger={
                 <Button variant="ghost" size="sm">
                   <PlusIcon className="size-3.5" />

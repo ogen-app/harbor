@@ -187,5 +187,29 @@ export function cleanTag(raw: string): string {
     .slice(0, 32);
 }
 
+// trimDashes drops leading and trailing dashes, which cleanTag leaves while
+// you type.
+export function trimDashes(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === "-") start++;
+  while (end > start && s[end - 1] === "-") end--;
+  return s.slice(start, end);
+}
+
+// byText orders strings alphabetically, for sort().
+export const byText = (a: string, b: string) => a.localeCompare(b);
+
+// normalizeDate reads a typed day ("2026-1-5" or "2026-01-05") as
+// YYYY-MM-DD, or "" when it isn't a real date.
+export function normalizeDate(raw: string): string {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw.trim());
+  if (!m) return "";
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return "";
+  return date.toISOString().slice(0, 10);
+}
+
 export const MAX_TAGS = 10;
 export const MAX_MESSAGE = 10_000;
