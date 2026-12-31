@@ -80,8 +80,7 @@ tidy:
 # Platform.capabilities and Platform.audience (Telegram's connect method and
 # the group allowlist) in v1.28.0; feedback.v1 (FeedbackAdminService, the
 # beta feedback inbox, CON-601) in v1.29.0; email.v1 MarketingAdminService
-# (the Audience page: contacts, topics, lists, segments and import, CON-662)
-# in v1.31.0.
+# (the Audience page: contacts, topics, lists, segments and import) in v1.31.0.
 # To try an
 # untagged contract, generate from a local checkout:
 # `make proto PROTO_SRC=../proto/proto`.

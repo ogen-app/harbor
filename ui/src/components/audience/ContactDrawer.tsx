@@ -69,7 +69,8 @@ function consentText(c: Contact, topics: Map<string, Topic>): string[] {
   for (const t of changes) {
     const name = topics.get(t.key)?.name ?? t.key;
     const verb = t.subscribed ? "Turned on" : "Turned off";
-    out.push(`${verb} ${name} on ${fmtDate(t.changedAt)} ${changeVia(t)}.`.replace(/\s+\./, "."));
+    const via = changeVia(t);
+    out.push(`${verb} ${name} on ${fmtDate(t.changedAt)}${via ? ` ${via}` : ""}.`);
   }
   return out;
 }
@@ -137,7 +138,9 @@ export function ContactDrawer({
     setBusy(key);
     try {
       const updated = await write();
-      setDetail((d) => (d ? { ...d, contact: updated } : d));
+      // The drawer may have moved on to another contact while this was in
+      // flight; only the contact it was made for takes the answer.
+      setDetail((d) => (d && d.contact.id === updated.id ? { ...d, contact: updated } : d));
       onChanged(updated);
       if (done) toast(done);
     } catch (e) {

@@ -106,8 +106,8 @@ const NAV_GROUPS: { header: string; items: NavItem[] }[] = [
         ],
     },
     {
-        // CON-659: marketing email. Broadcasts and Sent log land in CON-664,
-        // Journeys in CON-666; until then they show an empty state.
+        // Broadcasts, Journeys and Sent log show an empty state until they
+        // are built.
         header: "Marketing",
         items: [
             { icon: UserMultipleIcon, label: "Audience", href: "/audience" },

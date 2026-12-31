@@ -64,7 +64,7 @@ function writeURL(tab: TabKey, query: ContactQuery, segment: string | null) {
 }
 
 // AudiencePage is the /audience body: who can get marketing email and what
-// each person agreed to (CON-662).
+// each person agreed to.
 export function AudiencePage() {
   const data = useAudienceData();
   const [ready, setReady] = useState(false);

@@ -24,7 +24,7 @@ const (
 	maxMarketingContactIDs = 1000
 )
 
-// MarketingAudienceHandler is the REST surface of the Audience page (CON-662):
+// MarketingAudienceHandler is the REST surface of the Audience page:
 // contacts, topics, suppressions, lists and segments, and the CSV import. A
 // thin adapter over Ogen's MarketingAdminService that adds the signed-in
 // operator as actor_email on every write.
@@ -88,6 +88,20 @@ type contactsCountResponse struct {
 	Error     string                     `json:"error,omitempty"`
 	Total     int32                      `json:"total"`
 	Topics    []ogenmarketing.TopicReach `json:"topics"`
+}
+
+// contactDetailResponse and audienceResponse carry the record's fields at the
+// top level beside available; they are absent while Ogen is unreachable.
+type contactDetailResponse struct {
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"`
+	*ogenmarketing.ContactDetail
+}
+
+type audienceResponse struct {
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"`
+	*ogenmarketing.Audience
 }
 
 type topicsResponse struct {
@@ -181,16 +195,19 @@ func (h *MarketingAudienceHandler) CountContacts(c *fiber.Ctx) error {
 // @Summary  Read one contact with its lists, suppressions and recent email
 // @Tags     marketing
 // @Produce  json
-// @Success  200  {object}  ogenmarketing.ContactDetail
+// @Success  200  {object}  contactDetailResponse
 // @Router   /api/marketing/contacts/{id} [get]
 func (h *MarketingAudienceHandler) GetContact(c *fiber.Ctx) error {
 	start := time.Now()
 	out, err := h.client.GetContact(c.Context(), c.Params("id"))
 	logMarketing(c, start, "GetContact", "", err)
 	if err != nil {
+		if isMarketingUnavailable(err) {
+			return c.JSON(contactDetailResponse{Error: marketingUnavailableMessage})
+		}
 		return mapMarketingError(err)
 	}
-	return c.JSON(out)
+	return c.JSON(contactDetailResponse{Available: true, ContactDetail: &out})
 }
 
 type contactTopicsRequest struct {
@@ -484,16 +501,19 @@ func (h *MarketingAudienceHandler) ListAudiences(c *fiber.Ctx) error {
 // @Summary  Read one list or segment
 // @Tags     marketing
 // @Produce  json
-// @Success  200  {object}  ogenmarketing.Audience
+// @Success  200  {object}  audienceResponse
 // @Router   /api/marketing/audiences/{id} [get]
 func (h *MarketingAudienceHandler) GetAudience(c *fiber.Ctx) error {
 	start := time.Now()
 	out, err := h.client.GetAudience(c.Context(), c.Params("id"))
 	logMarketing(c, start, "GetAudience", "", err)
 	if err != nil {
+		if isMarketingUnavailable(err) {
+			return c.JSON(audienceResponse{Error: marketingUnavailableMessage})
+		}
 		return mapMarketingError(err)
 	}
-	return c.JSON(out)
+	return c.JSON(audienceResponse{Available: true, Audience: &out})
 }
 
 // CreateAudience godoc

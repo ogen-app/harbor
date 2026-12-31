@@ -237,7 +237,7 @@ func main() {
 	}
 
 	// MarketingAdminService (the Audience page: contacts, topics, suppressions,
-	// lists, segments and CSV import — CON-660/662). Same shared
+	// lists, segments and CSV import). Same shared
 	// OGEN_GRPC_ADDR/OGEN_GRPC_TOKEN and never-block-boot contract.
 	marketingClient, err := ogenmarketing.New(cfg.OgenGRPCAddr, cfg.OgenGRPCToken)
 	if err != nil {

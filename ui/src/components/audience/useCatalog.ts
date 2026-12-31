@@ -15,6 +15,8 @@ export interface AudienceData {
   error: string | null;
   loading: boolean;
   totals: { all: number; accounts: number; imported: number; topics: TopicReach[] } | null;
+  // Bumped by reload(), so views that read contacts refetch after any write.
+  version: number;
   reload: () => void;
 }
 
@@ -60,6 +62,9 @@ export function useAudienceData(): AudienceData {
       })
       .catch((e: unknown) => {
         if (signal.aborted) return;
+        // A failed load isn't an empty audience: the tabs show the error.
+        setAvailable(false);
+        setTotals(null);
         setError(e instanceof Error ? e.message : "Couldn’t load the audience.");
       })
       .finally(() => {
@@ -75,5 +80,5 @@ export function useAudienceData(): AudienceData {
   }, []);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  return { catalog, available, error, loading, totals, reload };
+  return { catalog, available, error, loading, totals, version, reload };
 }

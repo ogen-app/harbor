@@ -1,6 +1,6 @@
 // Package ogenmarketing is Harbor's gRPC client for Ogen's internal
-// MarketingAdminService (email.v1, CON-660): the marketing audience behind the
-// Audience page (CON-662). Contacts and their per-topic choices, topics,
+// MarketingAdminService (email.v1): the marketing audience behind the
+// Audience page. Contacts and their per-topic choices, topics,
 // suppressions, lists and segments, and the CSV import all live in Ogen;
 // Harbor reads them and sends the operator's writes with their email as
 // actor_email.

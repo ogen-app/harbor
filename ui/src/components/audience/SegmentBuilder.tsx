@@ -55,10 +55,22 @@ function complete(c: Condition): boolean {
   return c.values.some((v) => v.trim() !== "");
 }
 
-// The Contacts filter bar shows "is", "is not" and day-count rules; a segment
-// with anything else opens in Contacts by its saved id instead.
+// The Contacts filter bar shows "is", "is not" and day-count rules, and it
+// merges chips of one field and operator into one rule ("in list A or B").
+// Unsaved rules open there only when that keeps their meaning; anything else
+// opens by the saved segment's id.
 function filterable(rules: Rules): boolean {
-  return rules.match === "all" && rules.conditions.every((c) => ["is", "is_not", "within_days", "more_than_days_ago"].includes(c.op));
+  if (rules.match !== "all") return false;
+  const seen = new Set<string>();
+  for (const c of rules.conditions) {
+    if (!["is", "is_not", "within_days", "more_than_days_ago"].includes(c.op)) return false;
+    if (c.op === "is" || c.op === "is_not") {
+      const key = `${c.field}:${c.op}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+  }
+  return true;
 }
 
 const selectClass =
