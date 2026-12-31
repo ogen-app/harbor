@@ -31,10 +31,12 @@ import { AddToListMenu, StatusPill } from "./bits";
 import { ContactDrawer } from "./ContactDrawer";
 import { ContactsFilterBar, queryToTokens, segmentRules, tokensToQuery, type FilterToken } from "./ContactsFilterBar";
 import { ROLE_LABEL, SOURCE_LABEL, STATUS_LABEL, downloadCSV, fmtCount, fmtDate, fmtShortDate, plural } from "./labels";
-import type { Audience, Condition, Contact, Topic } from "./types";
+import type { Audience, Condition, Contact, ContactsResponse, Topic } from "./types";
 import type { AudienceData } from "./useCatalog";
 
 const PAGE = 50;
+// The most rows Ogen returns in one page.
+const MAX_PAGE = 200;
 // Harbor takes at most this many contacts in one list write.
 const MAX_SELECTED = 1000;
 
@@ -195,6 +197,21 @@ function exportRows(contacts: Contact[], topics: Topic[]): string[][] {
   ];
 }
 
+// loadRows reads at least `want` rows (or every row there is), page after
+// page. The first page's answer carries the total and the availability.
+async function loadRows(q: ContactQuery, want: number, signal: AbortSignal): Promise<ContactsResponse> {
+  const first = await listContacts(q, { pageSize: Math.min(MAX_PAGE, want) }, signal);
+  if (!first.available) return first;
+  const items = [...(first.items ?? [])];
+  let token = first.nextPageToken ?? "";
+  while (token && items.length < want) {
+    const r = await listContacts(q, { pageSize: Math.min(MAX_PAGE, want - items.length), pageToken: token }, signal);
+    items.push(...(r.items ?? []));
+    token = r.nextPageToken ?? "";
+  }
+  return { ...first, items, nextPageToken: token };
+}
+
 // ── Reach strip ──────────────────────────────────────────────────────────────
 
 function ReachStrip({ data }: { data: AudienceData }) {
@@ -282,12 +299,26 @@ export function ContactsTab({
     onQueryChange(query);
   }, [query, onQueryChange]);
 
+  // How many rows are loaded, for a refresh to load as many again. Kept in a
+  // ref (written after render) so the fetch effect doesn't rerun on Load more.
+  const loaded = useRef(0);
+  useEffect(() => {
+    loaded.current = list.items.length;
+  });
+  const lastQuery = useRef("");
+
   useEffect(() => {
     const controller = new AbortController();
     moreRequest.current?.abort();
+    // A new filter starts from the first page. A refresh of the same filter
+    // (after a write, or on returning to the window) reloads every row that
+    // was loaded, so Load more's rows and the selections on them survive.
+    const key = JSON.stringify(query);
+    const want = key === lastQuery.current ? Math.max(PAGE, loaded.current) : PAGE;
+    lastQuery.current = key;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setList((l) => ({ ...l, loading: l.items.length === 0 }));
-    listContacts(query, { pageSize: PAGE }, controller.signal)
+    loadRows(query, want, controller.signal)
       .then((r) =>
         setList({
           loading: false,
