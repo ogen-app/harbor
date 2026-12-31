@@ -12,6 +12,7 @@ import { InfoIcon } from "@/components/dashboard/primitives";
 import { Loader } from "@/components/ui/loader";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/components/tenants/shared";
+import type { EmailDetail, EmailEvent, EmailSummary } from "./emailTypes";
 import {
   Drawer,
   DrawerContent,
@@ -21,41 +22,7 @@ import {
   DrawerDescription,
 } from "@/components/ui/drawer";
 
-// ── types (mirror src/repository/ogenemail JSON) ────────────────────────────
-
-interface EmailSummary {
-  id: string;
-  tenantId: string;
-  toEmail: string;
-  templateId: string;
-  kind: string; // transactional | marketing
-  status: string;
-  lastEvent: string;
-  lastEventAt: string | null;
-  opensCount: number;
-  clicksCount: number;
-  error: string;
-  createdAt: string;
-}
-
-interface EmailEvent {
-  type: string;
-  occurredAt: string;
-}
-
-// EmailSummary fields are flattened inline on the detail (the Go handler embeds
-// the summary), so EmailDetail extends it.
-interface EmailDetail extends EmailSummary {
-  bodyAvailable: boolean;
-  subject: string;
-  html: string;
-  text: string;
-  from: string;
-  replyTo: string;
-  cc: string[];
-  bcc: string[];
-  events: EmailEvent[];
-}
+// ── types ────────────────────────────────────────────────────────────────────
 
 interface EmailsListResponse {
   available: boolean;
@@ -93,6 +60,7 @@ const STATUS_STYLE: Record<string, string> = {
   complained: "bg-amber-500/15 text-amber-700",
   skipped_suppressed: "bg-secondary text-tertiary-foreground",
   skipped_disabled: "bg-secondary text-tertiary-foreground",
+  skipped_stopped: "bg-secondary text-tertiary-foreground",
 };
 
 // The status chips offered in the filter bar (multi-select, any-of). A curated
@@ -115,7 +83,7 @@ function humanize(s: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={cn(
@@ -301,7 +269,7 @@ function EmailBody({ detail }: { detail: EmailDetail }) {
   );
 }
 
-function EmailDetailView({ detail }: { detail: EmailDetail }) {
+export function EmailDetailView({ detail }: { detail: EmailDetail }) {
   return (
     <div className="space-y-6">
       <dl className="space-y-2">

@@ -41,7 +41,7 @@ jobs:
         run: go test -race ./cmd/... ./src/...
 
   ui:
-    name: UI lint & build
+    name: UI lint, test & build
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +61,11 @@ jobs:
 
       - name: Lint
         run: npm run lint
+        working-directory: ui
+
+      - name: Test
+        # The broadcast editor's schema against ogen's block fixtures.
+        run: npm test
         working-directory: ui
 
       - name: Build

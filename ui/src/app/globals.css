@@ -2,6 +2,10 @@
 @import "tw-animate-css";
 @import "tw-animate-css";
 
+/* BlockNote's shadcn UI (the broadcast editor) styles itself with Tailwind
+   classes, so Tailwind has to see them. */
+@source "../../node_modules/@blocknote/shadcn";
+
 /* Geist (UI) and Geist Mono (numeric/mono) are loaded via next/font in
    app/layout.tsx and exposed as --font-geist-sans / --font-geist-mono. */
 
@@ -120,6 +124,11 @@
     --color-selection: var(--selection);
     --color-ring: var(--ring);
     --color-editable: var(--editable);
+    /* shadcn's names, which BlockNote's editor menus use. */
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
 }
 
 :root {
@@ -187,6 +196,10 @@
     --selection: var(--beige-500);
     --ring: var(--beige-400);
     --editable: oklch(0.4895 0.2063 260.59);
+    --accent: var(--beige-100);
+    --accent-foreground: var(--black);
+    --muted: var(--beige-050);
+    --muted-foreground: var(--beige-700);
 }
 
 .dark {
