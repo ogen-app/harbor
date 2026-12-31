@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadSimpleIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react";
 import { errorMessage } from "@/components/audience/api";
 import { downloadCSV, fmtCount } from "@/components/audience/labels";
@@ -11,7 +11,7 @@ import { SmartFilterBar, type SmartFilterField, type SmartFilterToken } from "@/
 import { useToast } from "@/components/ui/toast";
 import { useRowKeyboardNav } from "@/lib/useRowKeyboardNav";
 import { cn } from "@/lib/utils";
-import { listBroadcasts, listSent } from "./api";
+import { listAllBroadcasts, listSent } from "./api";
 import { fmtDateTime, topicName, useMarketingCatalog } from "./labels";
 import { SentEmailDrawer } from "./SentEmailDrawer";
 import type { Broadcast, SentEmail, SentFilter } from "./types";
@@ -78,10 +78,13 @@ export function SentLog() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<SentEmail | null>(null);
   const [exporting, setExporting] = useState(false);
+  // The filter a page belongs to: a Load more that answers after the filter
+  // changed is dropped instead of mixing into the new results.
+  const shown = useRef<SentFilter | null>(null);
 
   useEffect(() => {
     const ctl = new AbortController();
-    listBroadcasts({ status: ["sending", "sent", "stopped"] }, ctl.signal)
+    listAllBroadcasts({ status: ["sending", "sent", "stopped"] }, ctl.signal)
       .then((r) => setBroadcasts(r.items))
       .catch(() => {});
     return () => ctl.abort();
@@ -91,6 +94,7 @@ export function SentLog() {
 
   useEffect(() => {
     const ctl = new AbortController();
+    shown.current = filter;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     listSent(filter, undefined, ctl.signal)
@@ -148,10 +152,12 @@ export function SentLog() {
     setLoadingMore(true);
     try {
       const r = await listSent(filter, next);
+      if (shown.current !== filter) return;
+      if (!r.available) throw new Error(r.error || "Ogen’s marketing service is unreachable");
       setItems((all) => [...all, ...r.items]);
       setNext(r.nextPageToken);
     } catch (e) {
-      toast(errorMessage(e, "Couldn’t load more."), { tone: "error" });
+      if (shown.current === filter) toast(errorMessage(e, "Couldn’t load more."), { tone: "error" });
     } finally {
       setLoadingMore(false);
     }
@@ -164,6 +170,9 @@ export function SentLog() {
       let token = next;
       while (token && rows.length < EXPORT_MAX) {
         const r = await listSent(filter, token);
+        // An empty page from an outage would end the export early: refuse
+        // to download a file that's silently short.
+        if (!r.available) throw new Error(r.error || "Ogen’s marketing service is unreachable");
         rows.push(...r.items);
         token = r.nextPageToken;
       }

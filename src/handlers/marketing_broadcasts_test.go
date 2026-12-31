@@ -74,6 +74,17 @@ func (f *fakeBroadcasts) RenderBroadcastPreview(_ context.Context, req *emailv1.
 	return &emailv1.RenderBroadcastPreviewResponse{Subject: "Hi", Html: "<p>Hi Anna</p>", Text: "Hi Anna", SizeBytes: 14}, nil
 }
 
+func (f *fakeBroadcasts) ReviewBroadcast(context.Context, *emailv1.ReviewBroadcastRequest) (*emailv1.ReviewBroadcastResponse, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &emailv1.ReviewBroadcastResponse{
+		Checks:    []*emailv1.BroadcastCheck{{Key: "audience", Level: "ok", Message: "1,102 will get it"}},
+		Reach:     &emailv1.BroadcastReach{Total: 1284, Reachable: 1102, TopicOff: 168, Suppressed: 14},
+		SizeBytes: 62_000,
+	}, nil
+}
+
 func (f *fakeBroadcasts) ScheduleBroadcast(_ context.Context, req *emailv1.ScheduleBroadcastRequest) (*emailv1.ScheduleBroadcastResponse, error) {
 	f.scheduleReq = req
 	if f.err != nil {
@@ -138,7 +149,7 @@ func TestBroadcasts_Unavailable(t *testing.T) {
 	NewMarketingBroadcastsHandler(nil, fixedOperator).Register(app, passAuth)
 
 	for _, path := range []string{
-		"/api/marketing/broadcasts", "/api/marketing/broadcasts/b1", "/api/marketing/broadcasts/b1/report",
+		"/api/marketing/broadcasts", "/api/marketing/broadcasts/b1", "/api/marketing/broadcasts/b1/review", "/api/marketing/broadcasts/b1/report",
 		"/api/marketing/broadcasts/b1/recipients", "/api/marketing/releases", "/api/marketing/images",
 		"/api/marketing/saved-blocks", "/api/marketing/sent", "/api/marketing/sent/e1",
 	} {
@@ -162,7 +173,6 @@ func TestBroadcasts_Unavailable(t *testing.T) {
 		{"POST", "/api/marketing/broadcasts", `{"name":"x"}`},
 		{"PUT", "/api/marketing/broadcasts/b1", `{"name":"x","content":[]}`},
 		{"POST", "/api/marketing/broadcasts/preview", `{"id":"b1"}`},
-		{"GET", "/api/marketing/broadcasts/b1/review", ""},
 		{"POST", "/api/marketing/broadcasts/b1/schedule", `{}`},
 		{"POST", "/api/marketing/broadcasts/b1/cancel", ""},
 		{"POST", "/api/marketing/broadcasts/from-release", `{"number":9}`},
@@ -347,6 +357,25 @@ func TestBroadcasts_SentLogFilters(t *testing.T) {
 	}
 	if code, _ := doJSON(t, app, "GET", "/api/marketing/sent?from=yesterday", ""); code != fiber.StatusUnprocessableEntity {
 		t.Errorf("bad from: status = %d, want 422", code)
+	}
+}
+
+// The review is a read: an answer carries the checks and reach beside
+// available, and an Ogen that can't be reached is the soft unavailable state.
+func TestBroadcasts_Review(t *testing.T) {
+	fake := &fakeBroadcasts{}
+	app := newBroadcastsApp(t, fake)
+
+	code, body := doJSON(t, app, "GET", "/api/marketing/broadcasts/b1/review", "")
+	if code != fiber.StatusOK || !strings.Contains(string(body), `"available":true`) ||
+		!strings.Contains(string(body), `"reachable":1102`) || !strings.Contains(string(body), `"key":"audience"`) {
+		t.Fatalf("status = %d, body = %s", code, body)
+	}
+
+	fake.err = status.Error(codes.Unavailable, "down")
+	code, body = doJSON(t, app, "GET", "/api/marketing/broadcasts/b1/review", "")
+	if code != fiber.StatusOK || !strings.Contains(string(body), `"available":false`) {
+		t.Errorf("unreachable: status = %d, body = %s", code, body)
 	}
 }
 

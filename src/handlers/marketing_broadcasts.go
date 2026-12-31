@@ -69,9 +69,9 @@ type marketingPage[T any] struct {
 	NextPageToken string `json:"nextPageToken"`
 }
 
-// broadcastResponse, reportResponse and sentEmailResponse carry the record's
-// fields at the top level beside available; they are absent while Ogen is
-// unreachable.
+// broadcastResponse, reviewResponse, reportResponse and sentEmailResponse
+// carry the record's fields at the top level beside available; they are
+// absent while Ogen is unreachable.
 type broadcastResponse struct {
 	Available bool   `json:"available"`
 	Error     string `json:"error,omitempty"`
@@ -82,6 +82,12 @@ type reportResponse struct {
 	Available bool   `json:"available"`
 	Error     string `json:"error,omitempty"`
 	*ogenmarketing.BroadcastReport
+}
+
+type reviewResponse struct {
+	Available bool   `json:"available"`
+	Error     string `json:"error,omitempty"`
+	*ogenmarketing.BroadcastReview
 }
 
 type sentEmailResponse struct {
@@ -251,16 +257,15 @@ func (h *MarketingBroadcastsHandler) PreviewBroadcast(c *fiber.Ctx) error {
 // @Summary  Run the checks scheduling runs, and count who the audience reaches
 // @Tags     marketing
 // @Produce  json
-// @Success  200  {object}  ogenmarketing.BroadcastReview
+// @Success  200  {object}  reviewResponse
 // @Router   /api/marketing/broadcasts/{id}/review [get]
 func (h *MarketingBroadcastsHandler) ReviewBroadcast(c *fiber.Ctx) error {
 	start := time.Now()
 	out, err := h.client.ReviewBroadcast(c.Context(), c.Params("id"))
 	logMarketing(c, start, "ReviewBroadcast", "", err)
-	if err != nil {
-		return mapMarketingError(err)
-	}
-	return c.JSON(out)
+	return recordOrUnavailable(c, out, err, func(r *ogenmarketing.BroadcastReview, msg string) reviewResponse {
+		return reviewResponse{Available: r != nil, Error: msg, BroadcastReview: r}
+	})
 }
 
 type sendTestRequest struct {

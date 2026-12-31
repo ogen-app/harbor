@@ -10,7 +10,7 @@ import { SmartFilterBar, type SmartFilterField, type SmartFilterToken } from "@/
 import { useToast } from "@/components/ui/toast";
 import { useRowKeyboardNav } from "@/lib/useRowKeyboardNav";
 import { cn } from "@/lib/utils";
-import { createBroadcast, listBroadcasts } from "./api";
+import { createBroadcast, listAllBroadcasts } from "./api";
 import { audienceName, fmtDateTime, fmtPct, fmtTime, sendsAt, StatusPill, topicName, type MarketingCatalog } from "./labels";
 import { ReleasePicker } from "./ReleasePicker";
 import type { Broadcast, BroadcastStatus } from "./types";
@@ -51,33 +51,22 @@ export function BroadcastsList({
 
   useEffect(() => {
     const ctl = new AbortController();
-    (async () => {
-      try {
-        // Page through everything: the tabs count all of it.
-        const all: Broadcast[] = [];
-        let token = "";
-        do {
-          const page = await listBroadcasts({ pageToken: token || undefined }, ctl.signal);
-          if (!page.available) {
-            setAvailable(false);
-            setError(page.error ?? null);
-            return;
-          }
-          all.push(...page.items);
-          token = page.nextPageToken;
-        } while (token);
-        setItems(all);
-        setAvailable(true);
-      } catch (e) {
+    listAllBroadcasts({}, ctl.signal)
+      .then((page) => {
+        setAvailable(page.available);
+        setError(page.available ? null : (page.error ?? null));
+        setItems(page.items);
+      })
+      .catch((e) => {
         if (!ctl.signal.aborted) setError(errorMessage(e, "Couldn’t load the broadcasts."));
-      } finally {
+      })
+      .finally(() => {
         if (!ctl.signal.aborted) setLoading(false);
-      }
-    })();
+      });
     return () => ctl.abort();
   }, []);
 
-  const labels = useMemo(() => [...new Set(items.map((b) => b.label).filter(Boolean))].sort(), [items]);
+  const labels = useMemo(() => [...new Set(items.map((b) => b.label).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
 
   const fields = useMemo<SmartFilterField<FieldKey>[]>(
     () => [

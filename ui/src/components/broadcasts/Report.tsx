@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { downloadCSV, fmtCount } from "@/components/audience/labels";
 import { errorMessage } from "@/components/audience/api";
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { createBroadcast, getBroadcast, getReport, listRecipients } from "./api";
+import { createBroadcast, getBroadcast, getReport, listRecipients, stopBroadcast } from "./api";
 import { audienceName, fmtDateTime, fmtPct, StatusPill, topicName, type MarketingCatalog } from "./labels";
 import { Preview } from "./Preview";
 import { SentEmailDrawer } from "./SentEmailDrawer";
@@ -44,6 +44,7 @@ export function Report({
   const [tab, setTab] = useState<Tab>("report");
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -101,6 +102,21 @@ export function Report({
     }
   };
 
+  // stop skips the emails not sent yet; people who already got it keep it.
+  const stop = async () => {
+    setBusy(true);
+    try {
+      await stopBroadcast(b.id);
+      toast("Stopped. The emails not sent yet are skipped.");
+      setConfirmStop(false);
+      setTick((n) => n + 1);
+    } catch (e) {
+      toast(errorMessage(e, "Couldn’t stop it."), { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const exportCSV = async () => {
     setBusy(true);
     try {
@@ -108,6 +124,9 @@ export function Report({
       let token = "";
       do {
         const page = await listRecipients(b.id, { pageToken: token || undefined, pageSize: 200 });
+        // An empty page from an outage would end the export early: refuse
+        // to download a file that's silently short.
+        if (!page.available) throw new Error(page.error || "Ogen’s marketing service is unreachable");
         rows.push(...page.items);
         token = page.nextPageToken;
       } while (token);
@@ -140,6 +159,21 @@ export function Report({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {b.status === "sending" &&
+            (confirmStop ? (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmStop(false)}>
+                  Keep sending
+                </Button>
+                <Button variant="destructiveInverted" size="sm" disabled={busy} onClick={() => void stop()}>
+                  Stop the rest now?
+                </Button>
+              </>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
+                Stop
+              </Button>
+            ))}
           <Button variant="outline" size="sm" onClick={() => setTab("content")}>
             View email
           </Button>
@@ -406,11 +440,11 @@ function Comparison({ report }: { report: BroadcastReport }) {
     );
   }
   const month = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { month: "long" }) : "Before");
-  const rows: { label: string; now: number; then: number; lowerIsBetter?: boolean }[] = [
-    { label: "Opened", now: report.funnel.openRate, then: prev.funnel.openRate },
-    { label: "Clicked", now: report.funnel.clickRate, then: prev.funnel.clickRate },
-    { label: "Unsubscribed", now: report.problems.unsubscribeRate, then: prev.problems.unsubscribeRate, lowerIsBetter: true },
-    { label: "Bounced", now: report.problems.bounceRate, then: prev.problems.bounceRate, lowerIsBetter: true },
+  const rows: { label: string; now: number; before: number; lowerIsBetter?: boolean }[] = [
+    { label: "Opened", now: report.funnel.openRate, before: prev.funnel.openRate },
+    { label: "Clicked", now: report.funnel.clickRate, before: prev.funnel.clickRate },
+    { label: "Unsubscribed", now: report.problems.unsubscribeRate, before: prev.problems.unsubscribeRate, lowerIsBetter: true },
+    { label: "Bounced", now: report.problems.bounceRate, before: prev.problems.bounceRate, lowerIsBetter: true },
   ];
   return (
     <Card>
@@ -428,7 +462,7 @@ function Comparison({ report }: { report: BroadcastReport }) {
         </thead>
         <tbody className="divide-y divide-border border-t border-border">
           {rows.map((r) => {
-            const pts = (r.now - r.then) * 100;
+            const pts = (r.now - r.before) * 100;
             const better = r.lowerIsBetter ? pts < 0 : pts > 0;
             const digits = r.lowerIsBetter ? 1 : 0;
             const same = Math.abs(pts) < (r.lowerIsBetter ? 0.05 : 0.5);
@@ -436,7 +470,7 @@ function Comparison({ report }: { report: BroadcastReport }) {
               <tr key={r.label}>
                 <td className="px-5 py-2.5">{r.label}</td>
                 <td className="px-3 py-2.5 text-right font-semibold">{fmtPct(r.now, digits)}</td>
-                <td className="px-3 py-2.5 text-right text-tertiary-foreground">{fmtPct(r.then, digits)}</td>
+                <td className="px-3 py-2.5 text-right text-tertiary-foreground">{fmtPct(r.before, digits)}</td>
                 <td className="py-2.5 pr-5 pl-3 text-right">
                   {same ? (
                     <span className="text-tertiary-foreground">same</span>
@@ -462,6 +496,7 @@ function Comparison({ report }: { report: BroadcastReport }) {
 const RECIPIENT_STATUSES = ["delivered", "opened", "clicked", "bounced", "complained", "failed", "skipped_stopped"];
 
 function Recipients({ broadcast }: { broadcast: Broadcast }) {
+  const toast = useToast();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<string>("");
   const [items, setItems] = useState<Recipient[]>([]);
@@ -469,10 +504,15 @@ function Recipients({ broadcast }: { broadcast: Broadcast }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Recipient | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const query = useMemo(() => ({ q: q.trim(), status: status ? [status] : [] }), [q, status]);
+  // The query a page belongs to: a Load more that answers after the search
+  // changed is dropped instead of mixing into the new results.
+  const shown = useRef(query);
 
   useEffect(() => {
+    shown.current = query;
     const ctl = new AbortController();
     const t = setTimeout(() => {
       setLoading(true);
@@ -496,9 +536,18 @@ function Recipients({ broadcast }: { broadcast: Broadcast }) {
   }, [broadcast.id, query]);
 
   const more = async () => {
-    const r = await listRecipients(broadcast.id, { ...query, pageToken: next });
-    setItems((all) => [...all, ...r.items]);
-    setNext(r.nextPageToken);
+    setLoadingMore(true);
+    try {
+      const r = await listRecipients(broadcast.id, { ...query, pageToken: next });
+      if (shown.current !== query) return;
+      if (!r.available) throw new Error(r.error || "Ogen’s marketing service is unreachable");
+      setItems((all) => [...all, ...r.items]);
+      setNext(r.nextPageToken);
+    } catch (e) {
+      if (shown.current === query) toast(errorMessage(e, "Couldn’t load more recipients."), { tone: "error" });
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
@@ -556,8 +605,8 @@ function Recipients({ broadcast }: { broadcast: Broadcast }) {
       )}
       {next && (
         <div className="border-t border-border px-5 py-3 text-right">
-          <Button variant="outline" size="sm" onClick={() => void more()}>
-            Load more
+          <Button variant="outline" size="sm" onClick={() => void more()} disabled={loadingMore}>
+            {loadingMore ? "Loading…" : "Load more"}
           </Button>
         </div>
       )}

@@ -102,7 +102,7 @@ type Tab = "upload" | "library" | "link";
 export function ImagePicker({ onPick }: { onPick: (img: { url: string; alt: string }) => void }) {
   const [tab, setTab] = useState<Tab>("upload");
   return (
-    <div className="email-picker" contentEditable={false} onClick={(e) => e.stopPropagation()}>
+    <div className="email-picker" contentEditable={false}>
       <div role="tablist" className="flex gap-4 border-b border-border px-3">
         {(
           [
@@ -199,7 +199,9 @@ function UploadTab({ onPick }: { onPick: (img: EmailImage) => void }) {
 
 export function LibraryGrid({ onPick, className }: { onPick: (img: EmailImage) => void; className?: string }) {
   const [images, setImages] = useState<EmailImage[] | null>(null);
+  const [next, setNext] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -207,6 +209,7 @@ export function LibraryGrid({ onPick, className }: { onPick: (img: EmailImage) =
       .then((r) => {
         if (!r.available) setError(r.error || "The library is unavailable");
         setImages(r.items);
+        setNext(r.nextPageToken);
       })
       .catch((e) => {
         if (!ctl.signal.aborted) setError(errorMessage(e, "The library couldn’t be loaded"));
@@ -214,28 +217,49 @@ export function LibraryGrid({ onPick, className }: { onPick: (img: EmailImage) =
     return () => ctl.abort();
   }, []);
 
-  if (error) return <p className="text-[13px] text-destructive">{error}</p>;
-  if (!images) return <Spinner className="size-4" />;
-  if (images.length === 0) return <p className="text-[13px] text-tertiary-foreground">No images uploaded yet.</p>;
+  const more = async () => {
+    setLoadingMore(true);
+    try {
+      const r = await listImages(next);
+      if (!r.available) throw new Error(r.error || "The library is unavailable");
+      setImages((all) => [...(all ?? []), ...r.items]);
+      setNext(r.nextPageToken);
+    } catch (e) {
+      setError(errorMessage(e, "Older images couldn’t be loaded"));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  if (!images) return error ? <p className="text-[13px] text-destructive">{error}</p> : <Spinner className="size-4" />;
+  if (images.length === 0) return error ? <p className="text-[13px] text-destructive">{error}</p> : <p className="text-[13px] text-tertiary-foreground">No images uploaded yet.</p>;
   return (
-    <div className={cn("grid max-h-64 grid-cols-3 gap-2 overflow-y-auto", className)}>
-      {images.map((img) => (
-        <button
-          key={img.id}
-          type="button"
-          onClick={() => onPick(img)}
-          title={img.alt || "No alt text"}
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData(LIBRARY_MIME, JSON.stringify({ kind: "image", url: img.url, alt: img.alt }));
-            e.dataTransfer.effectAllowed = "copy";
-          }}
-          className="aspect-[4/3] cursor-pointer overflow-hidden border border-border bg-secondary outline-none hover:border-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={img.url} alt={img.alt} className="size-full object-cover" />
-        </button>
-      ))}
+    <div className="flex flex-col gap-2">
+      <div className={cn("grid max-h-64 grid-cols-3 gap-2 overflow-y-auto", className)}>
+        {images.map((img) => (
+          <button
+            key={img.id}
+            type="button"
+            onClick={() => onPick(img)}
+            title={img.alt || "No alt text"}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(LIBRARY_MIME, JSON.stringify({ kind: "image", url: img.url, alt: img.alt }));
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+            className="aspect-[4/3] cursor-pointer overflow-hidden border border-border bg-secondary outline-none hover:border-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={img.url} alt={img.alt} className="size-full object-cover" />
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-[12px] text-destructive">{error}</p>}
+      {next && (
+        <Button variant="outline" size="sm" className="self-start" onClick={() => void more()} disabled={loadingMore}>
+          {loadingMore ? "Loading…" : "Older images"}
+        </Button>
+      )}
     </div>
   );
 }

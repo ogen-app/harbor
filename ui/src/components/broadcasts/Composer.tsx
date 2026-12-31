@@ -114,19 +114,16 @@ function ComposerBody({
   const editable = b.status === "draft";
 
   // ── saving ──
+  // Saves run one after another on a queue. saveNow waits for every edit made
+  // so far to be saved and rejects when one couldn't be, so Review and Send
+  // test never act on an older copy of the email.
   const envRef = useRef(env);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
   const saving = useRef(false);
-  const again = useRef(false);
   const dirty = useRef(false);
 
-  const saveNow = useCallback(async () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    if (saving.current) {
-      again.current = true;
-      return;
-    }
+  const saveOnce = useCallback(async () => {
     if (!dirty.current) return;
     saving.current = true;
     dirty.current = false;
@@ -145,22 +142,35 @@ function ComposerBody({
           /* the message below says enough */
         }
       }
-      setSaveState({ state: "error", message: errorMessage(e, "Couldn’t save") });
+      const message = errorMessage(e, "Couldn’t save");
+      setSaveState({ state: "error", message });
+      throw new Error(`The email isn’t saved: ${message}`);
     } finally {
       saving.current = false;
-      if (again.current) {
-        again.current = false;
-        void saveNow();
-      }
     }
   }, [editor, initial.id, onReloaded]);
+
+  const saveNow = useCallback((): Promise<void> => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    // A failed save earlier in the queue doesn't stop this one: it saves the
+    // latest edits, which include the ones that failed.
+    const next = queue.current.catch(() => {}).then(saveOnce);
+    queue.current = next;
+    return next;
+  }, [saveOnce]);
+
+  // autosave saves in the background; a failure shows in the indicator.
+  const autosave = useCallback(() => {
+    saveNow().catch(() => {});
+  }, [saveNow]);
 
   const scheduleSave = useCallback(() => {
     if (!editable) return;
     dirty.current = true;
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void saveNow(), SAVE_DELAY);
-  }, [editable, saveNow]);
+    timer.current = setTimeout(autosave, SAVE_DELAY);
+  }, [editable, autosave]);
 
   const setField = <K extends keyof Envelope>(k: K, v: Envelope[K]) => {
     setEnv((e) => {
@@ -180,10 +190,10 @@ function ComposerBody({
     window.addEventListener("beforeunload", warn);
     return () => {
       window.removeEventListener("beforeunload", warn);
-      if (dirty.current) void saveNow();
+      if (dirty.current) autosave();
       blockSettings.close();
     };
-  }, [saveNow]);
+  }, [autosave]);
 
   // ── saved blocks ──
   useEffect(() => {
@@ -219,7 +229,12 @@ function ComposerBody({
   };
 
   const review = async () => {
-    await saveNow();
+    try {
+      await saveNow();
+    } catch (e) {
+      toast(errorMessage(e, "The email isn’t saved."), { tone: "error" });
+      return;
+    }
     onReview(b);
   };
 
