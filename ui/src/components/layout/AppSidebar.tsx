@@ -40,6 +40,10 @@ import {
     Door01Icon,
     ChartLineData01Icon,
     BubbleChatIcon,
+    UserMultipleIcon,
+    MailSend01Icon,
+    WorkflowSquare03Icon,
+    SentIcon,
 } from "@hugeicons/core-free-icons";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { useSignupSettings } from "@/components/invites/useSignupSettings";
@@ -99,6 +103,17 @@ const NAV_GROUPS: { header: string; items: NavItem[] }[] = [
                 label: "Profit & loss",
                 href: "/pnl",
             },
+        ],
+    },
+    {
+        // CON-659: marketing email. Broadcasts and Sent log land in CON-664,
+        // Journeys in CON-666; until then they show an empty state.
+        header: "Marketing",
+        items: [
+            { icon: UserMultipleIcon, label: "Audience", href: "/audience" },
+            { icon: MailSend01Icon, label: "Broadcasts", href: "/broadcasts" },
+            { icon: WorkflowSquare03Icon, label: "Journeys", href: "/journeys" },
+            { icon: SentIcon, label: "Sent log", href: "/sent-log" },
         ],
     },
     {
@@ -207,6 +222,9 @@ export function AppSidebar({
         preventDefault: true,
     });
     useHotkeys("g>f", () => router.push("/feedback"), {
+        preventDefault: true,
+    });
+    useHotkeys("g>c", () => router.push("/audience"), {
         preventDefault: true,
     });
 
