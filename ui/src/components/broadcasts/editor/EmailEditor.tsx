@@ -257,7 +257,7 @@ function FieldButton() {
           Field
         </C.FormattingToolbar.Button>
       </C.Generic.Menu.Trigger>
-      <C.Generic.Menu.Dropdown className="bn-menu-dropdown">
+      <C.Generic.Menu.Dropdown className="bn-menu-dropdown min-w-80">
         <C.Generic.Menu.Label className="bn-menu-label">Insert a personal field</C.Generic.Menu.Label>
         {FIELDS.map((f) => (
           <C.Generic.Menu.Item
@@ -270,7 +270,7 @@ function FieldButton() {
           >
             <span className="flex w-full items-baseline justify-between gap-4">
               {f.label}
-              <span className="text-[11px] text-muted-foreground">{f.fallback ? `if missing: “${f.fallback}”` : f.hint}</span>
+              <span className="text-[11px] whitespace-nowrap text-muted-foreground">{f.fallback ? `if missing: “${f.fallback}”` : f.hint}</span>
             </span>
           </C.Generic.Menu.Item>
         ))}
