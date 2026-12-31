@@ -206,6 +206,8 @@ async function loadRows(q: ContactQuery, want: number, signal: AbortSignal): Pro
   let token = first.nextPageToken ?? "";
   while (token && items.length < want) {
     const r = await listContacts(q, { pageSize: Math.min(MAX_PAGE, want - items.length), pageToken: token }, signal);
+    // A later page lost to an outage isn't the end of the list.
+    if (!r.available) throw new Error(r.error || "Ogen’s marketing service is unreachable");
     items.push(...(r.items ?? []));
     token = r.nextPageToken ?? "";
   }
@@ -314,12 +316,23 @@ export function ContactsTab({
     // (after a write, or on returning to the window) reloads every row that
     // was loaded, so Load more's rows and the selections on them survive.
     const key = JSON.stringify(query);
-    const want = key === lastQuery.current ? Math.max(PAGE, loaded.current) : PAGE;
+    const refresh = key === lastQuery.current && loaded.current > 0;
+    const want = refresh ? Math.max(PAGE, loaded.current) : PAGE;
     lastQuery.current = key;
+    // A refresh that fails keeps the rows on screen (and the selections on
+    // them) and says so; only a first load turns into the error state.
+    const keepRows = (message: string) => {
+      setList((l) => ({ ...l, loading: false }));
+      toast(`Couldn’t refresh contacts: ${message}`, { tone: "error" });
+    };
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setList((l) => ({ ...l, loading: l.items.length === 0 }));
     loadRows(query, want, controller.signal)
-      .then((r) =>
+      .then((r) => {
+        if (!r.available && refresh) {
+          keepRows(r.error ?? "Ogen’s marketing service is unreachable");
+          return;
+        }
         setList({
           loading: false,
           available: r.available,
@@ -327,16 +340,18 @@ export function ContactsTab({
           items: r.items ?? [],
           nextPageToken: r.nextPageToken ?? "",
           total: r.total ?? null,
-        }),
-      )
+        });
+      })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
-        setList((l) => ({ ...l, loading: false, error: errorMessage(e, "Couldn’t load contacts.") }));
+        const message = errorMessage(e, "Couldn’t load contacts.");
+        if (refresh) keepRows(message);
+        else setList((l) => ({ ...l, loading: false, error: message }));
       });
     return () => controller.abort();
     // data.version moves after any write on the page (drawer, import, lists),
     // so the rows and the count never lag behind it.
-  }, [query, data.version]);
+  }, [query, data.version, toast]);
 
   // A new filter starts with nothing selected.
   useEffect(() => {
