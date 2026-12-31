@@ -67,8 +67,19 @@ export function countContacts(q: ContactQuery, signal?: AbortSignal) {
   return request<CountResponse>(`/api/marketing/contacts/count?${contactQueryString(q)}`, { signal });
 }
 
-export function getContact(id: string, signal?: AbortSignal) {
-  return request<ContactDetail>(`/api/marketing/contacts/${encodeURIComponent(id)}`, { signal });
+// unwrap reads a detail answer: the record's fields beside `available`, or
+// the reason it's unavailable, which the caller shows as its load error.
+function unwrap<T>(r: T & { available: boolean; error?: string }): T {
+  if (!r.available) throw new Error(r.error || "Ogen’s marketing service is unreachable");
+  return r;
+}
+
+export async function getContact(id: string, signal?: AbortSignal) {
+  return unwrap(
+    await request<ContactDetail & { available: boolean; error?: string }>(`/api/marketing/contacts/${encodeURIComponent(id)}`, {
+      signal,
+    }),
+  );
 }
 
 export function updateContactTopics(id: string, topics: Record<string, boolean>) {
@@ -140,8 +151,10 @@ export function listAudiences(signal?: AbortSignal) {
   return request<AudiencesResponse>("/api/marketing/audiences", { signal });
 }
 
-export function getAudience(id: string, signal?: AbortSignal) {
-  return request<Audience>(`/api/marketing/audiences/${encodeURIComponent(id)}`, { signal });
+export async function getAudience(id: string, signal?: AbortSignal) {
+  return unwrap(
+    await request<Audience & { available: boolean; error?: string }>(`/api/marketing/audiences/${encodeURIComponent(id)}`, { signal }),
+  );
 }
 
 export interface AudienceInput {

@@ -269,7 +269,6 @@ export function ContactsTab({
   const [loadingMore, setLoadingMore] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<ColumnKey>>(() => new Set(DEFAULT_HIDDEN));
-  const [version, setVersion] = useState(0);
   const filterRef = useRef<HTMLInputElement>(null);
   const moreRequest = useRef<AbortController | null>(null);
 
@@ -304,7 +303,9 @@ export function ContactsTab({
         setList((l) => ({ ...l, loading: false, error: errorMessage(e, "Couldn’t load contacts.") }));
       });
     return () => controller.abort();
-  }, [query, version]);
+    // data.version moves after any write on the page (drawer, import, lists),
+    // so the rows and the count never lag behind it.
+  }, [query, data.version]);
 
   // A new filter starts with nothing selected.
   useEffect(() => {
@@ -312,10 +313,16 @@ export function ContactsTab({
     setSelected(new Set());
   }, [query]);
 
-  const reload = useCallback(() => {
-    setVersion((v) => v + 1);
-    data.reload();
-  }, [data]);
+  // After a refetch, rows that no longer match leave the selection too.
+  useEffect(() => {
+    const ids = new Set(list.items.map((i) => i.id));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelected((sel) => {
+      const kept = [...sel].filter((id) => ids.has(id));
+      return kept.length === sel.size ? sel : new Set(kept);
+    });
+  }, [list.items]);
+
 
   const items = list.items;
   const topicMap = useMemo(() => new Map(catalog.topics.map((t) => [t.key, t])), [catalog.topics]);
@@ -398,7 +405,7 @@ export function ContactsTab({
       const already = rows.length - r.added;
       toast(`Added ${plural(r.added, "contact")} to ${target.name}${already > 0 ? `; ${fmtCount(already)} already in it` : ""}.`);
       setSelected(new Set());
-      reload();
+      data.reload();
     } catch (e) {
       toast(errorMessage(e, "Couldn’t add to the list."), { tone: "error" });
     }
@@ -420,20 +427,44 @@ export function ContactsTab({
     if (failed > 0) toast(`Couldn’t turn ${topic.name} off for ${fmtCount(failed)} of ${fmtCount(changing.length)}.`, { tone: "error" });
     else toast(`Turned ${topic.name} off for ${plural(changing.length, "contact")}.`);
     setSelected(new Set());
-    reload();
+    data.reload();
   };
 
+  // What the open list or segment adds to a new segment: a list becomes a list
+  // rule, and a segment that matches all its rules lends them. A segment that
+  // matches any of several rules can't be combined with more rules, so it
+  // blocks saving rather than widening silently.
+  const scope = ((): { conditions: Condition[]; blocked: string | null } => {
+    if (!audience) return { conditions: [], blocked: null };
+    if (!scopedTo) return { conditions: [], blocked: "The list or segment you’re viewing hasn’t loaded yet." };
+    if (scopedTo.kind === "list") return { conditions: [{ field: "list", op: "is", values: [scopedTo.id] }], blocked: null };
+    const rules = scopedTo.rules;
+    if (rules && rules.match === "any" && rules.conditions.length > 1) {
+      return {
+        conditions: [],
+        blocked: `${scopedTo.name} matches any of its rules, so filters can’t be added to it. Edit that segment instead.`,
+      };
+    }
+    return { conditions: rules?.conditions ?? [], blocked: null };
+  })();
+
   const saveAsSegment = () => {
+    if (scope.blocked) {
+      toast(scope.blocked, { tone: "error" });
+      return;
+    }
     const { conditions, dropped } = segmentRules(tokens);
-    const listScope: Condition[] = audience && scopedTo?.kind === "list" ? [{ field: "list", op: "is", values: [audience] }] : [];
     if (dropped.length > 0) {
       toast(`${dropped.join(", ")} ${dropped.length === 1 ? "is a filter" : "are filters"} only, so the segment leaves ${dropped.length === 1 ? "it" : "them"} out.`);
     }
-    onSaveSegment([...listScope, ...conditions]);
+    onSaveSegment([...scope.conditions, ...conditions]);
   };
 
   const filtered = tokens.length > 0 || !!audience;
-  const segmentable = segmentRules(tokens).conditions.length > 0 || scopedTo?.kind === "list";
+  // A segment needs a rule of its own: a list scope is one; a segment scope
+  // alone would only copy that segment.
+  const segmentable = !scope.blocked && (segmentRules(tokens).conditions.length > 0 || scopedTo?.kind === "list");
+  const segmentHint = scope.blocked ?? (segmentable ? undefined : "Add a filter a segment can use first");
   const allState: boolean | "indeterminate" =
     selected.size === 0 ? false : selected.size === Math.min(items.length, MAX_SELECTED) ? true : "indeterminate";
   const activeTopics = catalog.topics.filter((t) => !t.archivedAt);
@@ -454,7 +485,7 @@ export function ContactsTab({
             )}
           </h2>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={saveAsSegment} disabled={!segmentable} title={segmentable ? undefined : "Add a filter a segment can use first"}>
+            <Button variant="ghost" size="sm" onClick={saveAsSegment} disabled={!segmentable && !scope.blocked} title={segmentHint}>
               <FunnelSimpleIcon className="size-4" />
               Save as segment
             </Button>

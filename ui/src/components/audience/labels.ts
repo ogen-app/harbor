@@ -254,13 +254,17 @@ export function humanize(s: string): string {
 // topicKey proposes a key from a topic's name: lowercase letters, digits and
 // underscores, starting with a letter, at most 40 characters.
 export function topicKey(name: string): string {
-  const k = name
+  const words = name
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^[^a-z]+/, "")
-    .replace(/_+$/, "");
-  return k.slice(0, 40);
+    .split(/[^a-z0-9]/)
+    .filter(Boolean);
+  const k = words.join("_");
+  const start = k.search(/[a-z]/);
+  if (start < 0) return "";
+  let key = k.slice(start, start + 40);
+  while (key.endsWith("_")) key = key.slice(0, -1);
+  return key;
 }
 
 // csvCell quotes a value for a CSV file (RFC 4180). Names and addresses come

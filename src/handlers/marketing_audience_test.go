@@ -113,6 +113,7 @@ func TestMarketing_Unavailable(t *testing.T) {
 	for _, path := range []string{
 		"/api/marketing/contacts", "/api/marketing/contacts/count", "/api/marketing/topics",
 		"/api/marketing/suppressions", "/api/marketing/audiences",
+		"/api/marketing/contacts/c1", "/api/marketing/audiences/a1",
 	} {
 		code, body := doJSON(t, app, "GET", path, "")
 		if code != fiber.StatusOK {
@@ -133,7 +134,6 @@ func TestMarketing_Unavailable(t *testing.T) {
 	}
 
 	cases := []struct{ method, path, body string }{
-		{"GET", "/api/marketing/contacts/c1", ""},
 		{"PUT", "/api/marketing/contacts/c1/topics", `{"topics":{"product_updates":false}}`},
 		{"POST", "/api/marketing/contacts/c1/unsubscribe-all", ""},
 		{"POST", "/api/marketing/lists/l1/contacts", `{"contactIds":["c1"]}`},
@@ -321,5 +321,47 @@ func TestMarketing_Import(t *testing.T) {
 	big := bytes.Repeat([]byte("a"), ogenmarketing.MaxCSVBytes+1)
 	if code, _ := send("/api/marketing/imports/prepare", big, ""); code != fiber.StatusRequestEntityTooLarge {
 		t.Errorf("11 MB file: status = %d, want 413", code)
+	}
+}
+
+// detailFake answers GetContact, so the detail read's success shape is
+// checked: available:true beside the record's own fields.
+type detailFake struct{ fakeMarketing }
+
+func (f *detailFake) GetContact(_ context.Context, req *emailv1.GetContactRequest) (*emailv1.GetContactResponse, error) {
+	return &emailv1.GetContactResponse{Contact: &emailv1.Contact{Id: req.GetId(), Email: "anna@example.com"}}, nil
+}
+
+func TestMarketing_ContactDetailShape(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	gs := grpc.NewServer()
+	emailv1.RegisterMarketingAdminServiceServer(gs, &detailFake{})
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	client, err := ogenmarketing.New(lis.Addr().String(), "tok")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	app := fiber.New()
+	NewMarketingAudienceHandler(client, fixedOperator).Register(app, passAuth)
+
+	code, body := doJSON(t, app, "GET", "/api/marketing/contacts/c9", "")
+	if code != fiber.StatusOK {
+		t.Fatalf("status = %d, body = %s", code, body)
+	}
+	var got struct {
+		Available bool                  `json:"available"`
+		Contact   ogenmarketing.Contact `json:"contact"`
+		Lists     []any                 `json:"lists"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !got.Available || got.Contact.ID != "c9" || got.Lists == nil {
+		t.Errorf("detail = %s", body)
 	}
 }

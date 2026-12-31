@@ -137,18 +137,16 @@ export function ListsTab({
             <span />
           </div>
           {items.map((a) => (
-            <div
-              key={a.id}
-              role="row"
-              onClick={() => open(a)}
-              className={cn(GRID, "cursor-pointer px-6 py-3 text-sm transition-colors hover:bg-secondary/40")}
-            >
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium text-foreground">{a.name}</span>
-                <span className="truncate text-xs text-tertiary-foreground" title={describe(a, data)}>
-                  {describe(a, data)}
-                </span>
-              </span>
+            <div key={a.id} role="row" className={cn(GRID, "px-6 py-3 text-sm transition-colors hover:bg-secondary/40")}>
+              <button
+                type="button"
+                onClick={() => open(a)}
+                title={a.kind === "segment" ? "Edit the rules" : "Show its contacts"}
+                className="flex min-w-0 cursor-pointer flex-col text-left outline-none focus-visible:underline"
+              >
+                <span className="w-full truncate font-medium text-foreground">{a.name}</span>
+                <span className="w-full truncate text-xs text-tertiary-foreground">{describe(a, data)}</span>
+              </button>
               <AudienceType audience={a} />
               <span className="text-right tabular-nums">{fmtCount(a.memberCount)}</span>
               <span className="text-tertiary-foreground" title="Broadcasts will show here once they exist.">
@@ -157,7 +155,7 @@ export function ListsTab({
               <span className="truncate text-xs text-tertiary-foreground">
                 {a.groupId ? "Synced at every send" : `${fmtShortDate(a.updatedAt)}${a.createdBy ? ` · ${who(a.createdBy)}` : ""}`}
               </span>
-              <span className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+              <span className="flex justify-end">
                 {deleting === a.id ? null : (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -182,7 +180,7 @@ export function ListsTab({
                 )}
               </span>
               {deleting === a.id && (
-                <div className="col-span-full flex flex-wrap items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                <div className="col-span-full flex flex-wrap items-center justify-end gap-2">
                   <span className="mr-auto text-xs text-secondary-foreground">
                     Delete {a.name}? {a.kind === "list" && !a.groupId ? "Its contacts stay; only the list goes." : "No contact is removed."}
                   </span>
