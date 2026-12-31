@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 // ComingSoon is a Marketing page the sidebar names before it is built:
-// Broadcasts, Journeys and Sent log.
+// Journeys.
 export function ComingSoon({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <main className="flex flex-1 flex-col overflow-auto">
