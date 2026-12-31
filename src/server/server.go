@@ -27,6 +27,7 @@ import (
 	"github.com/ogen-app/harbor/src/repository/ogenemail"
 	"github.com/ogen-app/harbor/src/repository/ogenfeedback"
 	"github.com/ogen-app/harbor/src/repository/ogeninvites"
+	"github.com/ogen-app/harbor/src/repository/ogenmarketing"
 	"github.com/ogen-app/harbor/src/repository/ogenmodelconfig"
 	"github.com/ogen-app/harbor/src/repository/ogenplans"
 	"github.com/ogen-app/harbor/src/repository/ogenplatforms"
@@ -40,9 +41,12 @@ import (
 // Harbor runs as a single binary. ogenDB and analyticsDB are pools to Ogen's
 // (external) control-plane and analytics databases — either may be nil when
 // Ogen is unreachable; they are held for forthcoming Ogen-backed handlers.
-func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogensecrets.Client, tenantsAdminClient *ogentenants.Client, platformsAdminClient *ogenplatforms.Client, plansAdminClient *ogenplans.Client, emailClient *ogenemail.Client, announcementsClient *ogenannouncements.Client, modelConfigClient *ogenmodelconfig.Client, billingClient *ogenbilling.Client, invitesClient *ogeninvites.Client, feedbackClient *ogenfeedback.Client, linearSvc *linearsync.Service, financeSvc *finance.Service, lifecycleSvc *lifecycle.Service, cfg *config.Config, uiFS fs.FS) (*fiber.App, error) {
+func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogensecrets.Client, tenantsAdminClient *ogentenants.Client, platformsAdminClient *ogenplatforms.Client, plansAdminClient *ogenplans.Client, emailClient *ogenemail.Client, announcementsClient *ogenannouncements.Client, modelConfigClient *ogenmodelconfig.Client, billingClient *ogenbilling.Client, invitesClient *ogeninvites.Client, feedbackClient *ogenfeedback.Client, marketingClient *ogenmarketing.Client, linearSvc *linearsync.Service, financeSvc *finance.Service, lifecycleSvc *lifecycle.Service, cfg *config.Config, uiFS fs.FS) (*fiber.App, error) {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: defaultErrorHandler,
+		// The Audience CSV import uploads files of up to 10 MB (CON-662);
+		// the default 4 MB would refuse them before the handler sees them.
+		BodyLimit: 12 << 20,
 	})
 
 	app.Use(recover.New())
@@ -126,6 +130,7 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 	handlers.NewFeedbackHandler(feedbackClient, handlers.NewOperatorIdentity(userRepo), userRepo, feedbackTemplateRepo, handlers.FeedbackLinks{
 		OgenAppURL: cfg.OgenAppBaseURL, SentryOrgURL: cfg.SentryOrgURL,
 	}).Register(app, requireAuth)
+	handlers.NewMarketingAudienceHandler(marketingClient, handlers.NewOperatorLookup(userRepo)).Register(app, requireAuth)
 	if linearSvc != nil {
 		handlers.NewLinearHandler(linearSvc, handlers.NewOperatorIdentity(userRepo)).Register(app, requireAuth)
 		// Public: Linear has no operator session; the signature is the gate.
