@@ -79,7 +79,20 @@ export function BlockFrame({
       <PopoverAnchor asChild>
         <div
           className={cn("email-block relative w-full", editable && "cursor-pointer", open && "email-block-open")}
-          onClick={() => editable && blockSettings.open(id)}
+          {...(editable && {
+            role: "button",
+            tabIndex: 0,
+            "aria-label": `${title} settings`,
+            "aria-expanded": open,
+            onClick: () => blockSettings.open(id),
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                blockSettings.open(id);
+              }
+            },
+          })}
         >
           {children}
           {problems.length > 0 && (

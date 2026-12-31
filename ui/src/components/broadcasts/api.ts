@@ -53,6 +53,20 @@ export function listBroadcasts(opts: { status?: string[]; q?: string; pageToken?
   return request<Page<Broadcast>>(`/api/marketing/broadcasts?${qs}`, { signal });
 }
 
+// listAllBroadcasts follows the cursor to the end: there are tens of
+// broadcasts, and the list counts and filters all of them.
+export async function listAllBroadcasts(opts: { status?: string[] } = {}, signal?: AbortSignal): Promise<Page<Broadcast>> {
+  const items: Broadcast[] = [];
+  let token = "";
+  do {
+    const page = await listBroadcasts({ ...opts, pageToken: token || undefined }, signal);
+    if (!page.available) return { ...page, items: [] };
+    items.push(...page.items);
+    token = page.nextPageToken;
+  } while (token);
+  return { available: true, items, nextPageToken: "" };
+}
+
 export async function getBroadcast(broadcastId: string, signal?: AbortSignal) {
   return unwrap(await request<Record_<Broadcast>>(`/api/marketing/broadcasts/${id(broadcastId)}`, { signal }));
 }
@@ -84,8 +98,8 @@ export function previewBroadcast(p: PreviewInput, signal?: AbortSignal) {
   return request<RenderedEmail>("/api/marketing/broadcasts/preview", { method: "POST", json: p, signal });
 }
 
-export function reviewBroadcast(broadcastId: string, signal?: AbortSignal) {
-  return request<BroadcastReview>(`/api/marketing/broadcasts/${id(broadcastId)}/review`, { signal });
+export async function reviewBroadcast(broadcastId: string, signal?: AbortSignal) {
+  return unwrap(await request<Record_<BroadcastReview>>(`/api/marketing/broadcasts/${id(broadcastId)}/review`, { signal }));
 }
 
 export function sendTest(broadcastId: string, emails: string[], contactId?: string) {
