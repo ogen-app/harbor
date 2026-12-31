@@ -152,7 +152,7 @@ func (c *Client) ListTenantEmails(ctx context.Context, tenantID string, pageSize
 	}
 	out := make([]EmailSummary, 0, len(resp.GetEmails()))
 	for _, e := range resp.GetEmails() {
-		out = append(out, summaryFromProto(e))
+		out = append(out, SummaryFromProto(e))
 	}
 	return out, resp.GetNextPageToken(), nil
 }
@@ -174,7 +174,7 @@ func (c *Client) GetTenantEmail(ctx context.Context, tenantID, emailID string) (
 	if err != nil {
 		return EmailDetail{}, err
 	}
-	return detailFromProto(resp.GetEmail()), nil
+	return DetailFromProto(resp.GetEmail()), nil
 }
 
 // NotifyOperatorsTenantRegistered asks Ogen to send the admin_tenant_registered
@@ -202,9 +202,9 @@ func (c *Client) NotifyOperatorsTenantRegistered(ctx context.Context, tenantID s
 
 // ── proto -> JSON conversion ─────────────────────────────────────────────────
 
-// summaryFromProto maps a proto EmailSummary to the JSON shape the UI holds,
+// SummaryFromProto maps a proto EmailSummary to the JSON shape the UI holds,
 // normalising the optional last_event_at timestamp.
-func summaryFromProto(e *emailv1.EmailSummary) EmailSummary {
+func SummaryFromProto(e *emailv1.EmailSummary) EmailSummary {
 	if e == nil {
 		return EmailSummary{}
 	}
@@ -224,9 +224,9 @@ func summaryFromProto(e *emailv1.EmailSummary) EmailSummary {
 	}
 }
 
-// detailFromProto maps a proto EmailDetail to its JSON shape, always emitting
+// DetailFromProto maps a proto EmailDetail to its JSON shape, always emitting
 // non-nil slices so clients can index cc/bcc/events without a null guard.
-func detailFromProto(d *emailv1.EmailDetail) EmailDetail {
+func DetailFromProto(d *emailv1.EmailDetail) EmailDetail {
 	if d == nil {
 		return EmailDetail{Events: []EmailEvent{}, CC: []string{}, BCC: []string{}}
 	}
@@ -246,7 +246,7 @@ func detailFromProto(d *emailv1.EmailDetail) EmailDetail {
 		bcc = []string{}
 	}
 	return EmailDetail{
-		EmailSummary:  summaryFromProto(d.GetSummary()),
+		EmailSummary:  SummaryFromProto(d.GetSummary()),
 		BodyAvailable: d.GetBodyAvailable(),
 		Subject:       d.GetSubject(),
 		HTML:          d.GetHtml(),

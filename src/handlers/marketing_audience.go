@@ -701,13 +701,17 @@ func (h *MarketingAudienceHandler) CommitImport(c *fiber.Ctx) error {
 	return c.JSON(out)
 }
 
-// actor is the signed-in operator's email. Without one the write can't be
-// attributed, so it is refused.
 func (h *MarketingAudienceHandler) actor(c *fiber.Ctx) (string, error) {
-	if h.operator == nil {
+	return marketingActor(c, h.operator)
+}
+
+// marketingActor is the signed-in operator's email. Without one the write
+// can't be attributed, so it is refused.
+func marketingActor(c *fiber.Ctx, operator OperatorLookup) (string, error) {
+	if operator == nil {
 		return "", fiber.NewError(fiber.StatusUnauthorized, "authentication required")
 	}
-	email, err := h.operator(c)
+	email, err := operator(c)
 	if err != nil {
 		return "", err
 	}

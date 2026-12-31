@@ -131,6 +131,7 @@ func New(_ context.Context, db, ogenDB, analyticsDB *bun.DB, secretsClient *ogen
 		OgenAppURL: cfg.OgenAppBaseURL, SentryOrgURL: cfg.SentryOrgURL,
 	}).Register(app, requireAuth)
 	handlers.NewMarketingAudienceHandler(marketingClient, handlers.NewOperatorLookup(userRepo)).Register(app, requireAuth)
+	handlers.NewMarketingBroadcastsHandler(marketingClient, handlers.NewOperatorLookup(userRepo)).Register(app, requireAuth)
 	if linearSvc != nil {
 		handlers.NewLinearHandler(linearSvc, handlers.NewOperatorIdentity(userRepo)).Register(app, requireAuth)
 		// Public: Linear has no operator session; the signature is the gate.
