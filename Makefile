@@ -80,19 +80,22 @@ tidy:
 # Platform.capabilities and Platform.audience (Telegram's connect method and
 # the group allowlist) in v1.28.0; feedback.v1 (FeedbackAdminService, the
 # beta feedback inbox, CON-601) in v1.29.0; email.v1 MarketingAdminService
-# (the Audience page: contacts, topics, lists, segments and import) in v1.31.0.
+# (the Audience page: contacts, topics, lists, segments and import) in v1.31.0;
+# its broadcasts, images, saved blocks, releases and the Sent log (CON-663 —
+# the Broadcasts and Sent log pages, CON-664) in v1.34.0.
 # To try an
 # untagged contract, generate from a local checkout:
 # `make proto PROTO_SRC=../proto/proto`.
 PROTO_MODULE  := buf.build/ogen-app/proto
-PROTO_VERSION := v1.31.0
+PROTO_VERSION := v1.34.0
 PROTO_SRC     ?= $(PROTO_MODULE):$(PROTO_VERSION)
 PROTO_FILES   := tenants/v1/tenants.proto secrets/v1/secrets.proto \
 	platforms/v1/platforms.proto plans/v1/plans.proto email/v1/email.proto \
 	announcements/v1/announcements.proto modelconfig/v1/modelconfig.proto \
 	billing/v1/billing.proto tenantinvites/v1/tenant_invites.proto \
 	receipts/v1/receipts.proto vendorcost/v1/vendorcost.proto \
-	feedback/v1/feedback.proto email/v1/marketing.proto
+	feedback/v1/feedback.proto email/v1/marketing.proto \
+	email/v1/journeys.proto
 # A local directory input wants --path relative to the working directory, so
 # prefix each file with it; a buf.build module takes them module-relative.
 PROTO_PREFIX  := $(if $(findstring buf.build/,$(PROTO_SRC)),,$(PROTO_SRC)/)
