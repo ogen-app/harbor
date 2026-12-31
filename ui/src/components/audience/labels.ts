@@ -263,9 +263,12 @@ export function topicKey(name: string): string {
   return k.slice(0, 40);
 }
 
-// csvCell quotes a value for a CSV file (RFC 4180).
+// csvCell quotes a value for a CSV file (RFC 4180). Names and addresses come
+// from imports and signups, so a value a spreadsheet would read as a formula
+// (=, +, -, @, tab or CR first) is prefixed with ' to stay text.
 export function csvCell(v: string): string {
-  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function downloadCSV(filename: string, rows: string[][]) {
