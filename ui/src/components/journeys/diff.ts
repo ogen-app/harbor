@@ -51,5 +51,5 @@ function windowText(s: JourneyStep): string {
 }
 
 function ruleKey(r: { rule: string; params: string[] }): string {
-  return `${r.rule}:${[...r.params].sort().join(",")}`;
+  return `${r.rule}:${[...r.params].sort((a, b) => a.localeCompare(b)).join(",")}`;
 }

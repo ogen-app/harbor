@@ -82,7 +82,7 @@ export const JOURNEY_VARS = new Set(["Name", "WorkspaceName", "AppURL", "Unsubsc
 export function templateProblem(t: EmailTemplate): string | null {
   const missing = Object.keys(t.variables ?? {})
     .filter((v) => !JOURNEY_VARS.has(v))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   return missing.length ? `needs ${missing.join(", ")}, which a journey step can’t fill` : null;
 }
 
