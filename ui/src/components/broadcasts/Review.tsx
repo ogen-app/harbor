@@ -353,7 +353,7 @@ function When({
               <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
                 Cancel
               </Button>
-              <Button variant="defaultInverted" size="sm" disabled={disabled} onClick={() => void schedule()}>
+              <Button variant="defaultInverted" size="sm" className="disabled:opacity-40" disabled={disabled} onClick={() => void schedule()}>
                 {busy ? "Sending…" : `Send to ${fmtCount(reachable)} now?`}
               </Button>
             </>
@@ -365,6 +365,7 @@ function When({
               <Button
                 variant="defaultInverted"
                 size="sm"
+                className="disabled:opacity-40"
                 disabled={disabled}
                 onClick={() => (mode === "now" ? setConfirming(true) : void schedule())}
               >
