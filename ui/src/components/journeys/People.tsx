@@ -40,7 +40,10 @@ export function People({ journey, templates }: { journey: Journey; templates: Ma
   useEffect(() => {
     shown.current = state;
     const ctl = new AbortController();
+    // The old filter's cursor belongs to its pages: drop it until the new
+    // first page brings its own.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNext("");
     setLoading(true);
     listPeople(journey.id, { state }, ctl.signal)
       .then((r) => {
@@ -183,7 +186,7 @@ export function People({ journey, templates }: { journey: Journey; templates: Ma
               <Kbd>/</Kbd> filter
             </span>
             {next && (
-              <Button variant="outline" size="sm" onClick={() => void more()} disabled={loadingMore}>
+              <Button variant="outline" size="sm" onClick={() => void more()} disabled={loadingMore || loading}>
                 {loadingMore ? "Loading…" : "Load more"}
               </Button>
             )}

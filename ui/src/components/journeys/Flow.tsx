@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -32,6 +32,7 @@ import {
   templateProblem,
   TRIGGERS,
 } from "./labels";
+import type { StepCatalog } from "./JourneyEditor";
 import type { EmailTemplate, Journey, JourneyDetail, JourneyStats, JourneyStep } from "./types";
 import { hasIssues, MAX_STEPS, stepIssues, type StepIssues } from "./validate";
 
@@ -55,22 +56,24 @@ const SELECT = "h-9 w-full border-b border-quaternary bg-input px-3 text-[13px] 
 // as the next version.
 export function Flow({
   detail,
-  templates,
-  topics,
-  editable,
+  catalog,
+  editable: canEdit,
   onSaved,
 }: {
   detail: JourneyDetail;
-  templates: Map<string, EmailTemplate>;
-  topics: Topic[];
+  catalog: StepCatalog;
   editable: boolean;
   onSaved: (j: Journey) => void;
 }) {
   const journey = detail.journey;
+  const { templates, topics } = catalog;
   const [items, setItems] = useState<Draft[]>(() => drafts(journey.steps));
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // While a save is running the steps are locked: the request carries them
+  // as they were, and an edit made meanwhile would be lost.
+  const editable = canEdit && !saving;
 
   const stats = useMemo(() => new Map(detail.stepStats.map((s) => [s.uid, s.stats])), [detail.stepStats]);
   const activeTopics = useMemo(() => new Set(topics.filter((t) => !t.archivedAt).map((t) => t.key)), [topics]);
@@ -80,6 +83,13 @@ export function Flow({
   const dirty = JSON.stringify(items.map((d) => normalize(d.step))) !== original;
   const issues = useMemo(() => new Map(items.map((d) => [d.key, stepIssues(d.step, templates, activeTopics)])), [items, templates, activeTopics]);
   const blocked = [...issues.values()].some(hasIssues) || items.length === 0;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const selectedIndex = items.findIndex((d) => d.key === selected);
   const current = selectedIndex >= 0 ? items[selectedIndex] : null;
@@ -127,6 +137,7 @@ export function Flow({
       onSaved(j);
     } catch (e) {
       setError(errorMessage(e, "Couldn’t save the version."));
+    } finally {
       setSaving(false);
     }
   };
@@ -177,6 +188,15 @@ export function Flow({
       </ol>
 
       <aside className="sticky top-4 flex flex-col bg-primary">
+        {catalog.error && (
+          <div className="flex items-start gap-2 border-b border-border bg-red-500/10 px-5 py-3 text-[12px] leading-4 text-red-900">
+            <WarningCircleIcon className="size-3.5 shrink-0" weight="bold" />
+            <span className="flex-1">{catalog.error} The pickers below may be missing choices.</span>
+            <button type="button" onClick={catalog.retry} className="shrink-0 cursor-pointer font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
         {current ? (
           <StepPanel
             key={current.key}
@@ -198,7 +218,7 @@ export function Flow({
             {items.length ? "Select a step to change its email, wait, send window, skip rules or topic." : "Add the journey’s first email."}
           </div>
         )}
-        {editable && (dirty || error) && (
+        {canEdit && (dirty || error) && (
           <div className="flex flex-col gap-3 p-5">
             <p className="bg-secondary px-3 py-2.5 text-[12px] leading-5 text-secondary-foreground">
               Saving makes <strong>version {journey.currentVersion + 1}</strong>.
