@@ -41,7 +41,8 @@ function useStepCatalog(): StepCatalog {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     const failed: string[] = [];
-    Promise.all([
+    // Each load catches its own failure, so this never rejects.
+    void Promise.all([
       listTemplates(ctl.signal)
         .then((r) => {
           if (!r.available) failed.push("the email templates (Ogen’s database isn’t reachable)");
