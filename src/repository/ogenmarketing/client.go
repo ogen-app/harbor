@@ -1,10 +1,10 @@
 // Package ogenmarketing is Harbor's gRPC client for Ogen's internal
 // MarketingAdminService (email.v1): the marketing email behind the
-// Audience, Broadcasts and Sent log pages. Contacts and their per-topic
-// choices, topics, suppressions, lists and segments, the CSV import, and
-// broadcasts with their images, saved blocks and reports all live in Ogen;
-// Harbor reads them and sends the operator's writes with their email as
-// actor_email.
+// Audience, Broadcasts, Journeys and Sent log pages. Contacts and their
+// per-topic choices, topics, suppressions, lists and segments, the CSV
+// import, broadcasts with their images, saved blocks and reports, and
+// journeys with their versions and people all live in Ogen; Harbor reads
+// them and sends the operator's writes with their email as actor_email.
 //
 // Like the other Ogen admin clients it shares OGEN_GRPC_ADDR/OGEN_GRPC_TOKEN
 // and is best-effort: an unconfigured client is nil and every method returns
