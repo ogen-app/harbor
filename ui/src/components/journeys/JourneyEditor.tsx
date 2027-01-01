@@ -18,22 +18,52 @@ import { Versions } from "./Versions";
 
 export type Tab = "flow" | "people" | "versions";
 
-// useStepCatalog loads what a step picks from: the email templates and the
-// topics.
-function useStepCatalog() {
+// StepCatalog is what a step picks from: the email templates and the topics.
+// error names what couldn't be loaded, so an outage isn't mistaken for an
+// empty list.
+export interface StepCatalog {
+  templates: Map<string, EmailTemplate>;
+  topics: Topic[];
+  loading: boolean;
+  error: string | null;
+  retry: () => void;
+}
+
+function useStepCatalog(): StepCatalog {
   const [templates, setTemplates] = useState<Map<string, EmailTemplate>>(new Map());
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     const ctl = new AbortController();
-    listTemplates(ctl.signal)
-      .then((r) => setTemplates(new Map(r.templates.map((t) => [t.key, t]))))
-      .catch(() => {});
-    listTopics(ctl.signal)
-      .then((r) => setTopics(r.items))
-      .catch(() => {});
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoading(true);
+    const failed: string[] = [];
+    Promise.all([
+      listTemplates(ctl.signal)
+        .then((r) => {
+          if (!r.available) failed.push("the email templates (Ogen’s database isn’t reachable)");
+          setTemplates(new Map(r.templates.map((t) => [t.key, t])));
+        })
+        .catch((e) => failed.push(`the email templates (${errorMessage(e, "failed")})`)),
+      listTopics(ctl.signal)
+        .then((r) => {
+          if (!r.available) failed.push("the topics (Ogen’s marketing service isn’t reachable)");
+          setTopics(r.items);
+        })
+        .catch((e) => failed.push(`the topics (${errorMessage(e, "failed")})`)),
+    ]).then(() => {
+      if (ctl.signal.aborted) return;
+      setError(failed.length ? `Couldn’t load ${failed.join(" or ")}.` : null);
+      setLoading(false);
+    });
     return () => ctl.abort();
-  }, []);
-  return { templates, topics };
+  }, [attempt]);
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { templates, topics, loading, error, retry };
 }
 
 // JourneyEditor is one journey: its flow with each step's numbers, the people
@@ -50,7 +80,8 @@ export function JourneyEditor({
   onBack: () => void;
 }) {
   const toast = useToast();
-  const { templates, topics } = useStepCatalog();
+  const catalog = useStepCatalog();
+  const { templates } = catalog;
   const [detail, setDetail] = useState<JourneyDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -74,10 +105,19 @@ export function JourneyEditor({
   // journey again for them.
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
+  // applyJourney shows a write's answer at once, keeping the per-step numbers
+  // of the steps it still has until the reload brings fresh ones.
+  const applyJourney = useCallback((j: Journey) => {
+    setDetail((d) => {
+      const keep = new Set(j.steps.map((s) => s.uid));
+      return { journey: j, stepStats: (d?.stepStats ?? []).filter((s) => keep.has(s.uid)) };
+    });
+  }, []);
+
   const change = async (status: "live" | "paused" | "archived") => {
     setBusy(true);
     try {
-      await setStatus(journeyId, status);
+      applyJourney(await setStatus(journeyId, status));
       toast(status === "paused" ? "Paused. Due steps wait until it’s resumed." : status === "live" ? "It’s live." : "Archived. Every scheduled step is ended.");
       setConfirm(null);
       reload();
@@ -90,10 +130,11 @@ export function JourneyEditor({
 
   const onSaved = useCallback(
     (j: Journey) => {
+      applyJourney(j);
       toast(`Saved version ${j.currentVersion}.`);
       reload();
     },
-    [reload, toast],
+    [applyJourney, reload, toast],
   );
 
   const j = detail?.journey;
@@ -164,7 +205,15 @@ export function JourneyEditor({
                   Pause journey
                 </Button>
               )}
-              {j.status === "paused" && (
+              {error && (
+        <div className="flex items-center gap-3 border-b border-border bg-red-500/10 px-6 py-2.5 text-[13px] text-red-900">
+          Couldn’t refresh the journey: {error} The page may be out of date.
+          <Button variant="outline" size="sm" className="ml-auto" onClick={reload}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {j.status === "paused" && (
                 <Button variant="defaultInverted" size="sm" disabled={busy} onClick={() => void change("live")}>
                   Resume
                 </Button>
@@ -230,13 +279,11 @@ export function JourneyEditor({
           ))}
         </div>
 
-        {tab === "flow" ? (
-          <Flow key={`${j.id}:${j.currentVersion}`} detail={detail} templates={templates} topics={topics} editable={j.status !== "archived"} onSaved={onSaved} />
-        ) : tab === "people" ? (
-          <People journey={j} templates={templates} />
-        ) : (
-          <Versions journey={j} templates={templates} />
-        )}
+        {/* Flow stays mounted on the other tabs, so its unsaved edits survive a look at People or Versions. */}
+        <div hidden={tab !== "flow"}>
+          <Flow key={`${j.id}:${j.currentVersion}`} detail={detail} catalog={catalog} editable={j.status !== "archived"} onSaved={onSaved} />
+        </div>
+        {tab === "people" ? <People journey={j} templates={templates} /> : tab === "versions" ? <Versions journey={j} templates={templates} /> : null}
       </div>
     </main>
   );
